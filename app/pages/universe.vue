@@ -30,6 +30,8 @@ watch(asks, (now, was) => {
 
 let universe: ReturnType<typeof createUniverse> | undefined
 let gone = false
+// Set when the last star has gone out.
+let ended = false
 const timers: ReturnType<typeof setTimeout>[] = []
 const later = (fn: () => void, ms: number) => timers.push(setTimeout(fn, ms))
 
@@ -39,6 +41,7 @@ const formatYear = (year: number) => String(year).padStart(15, '0').replace(/\B(
 // The end, when the last star has gone out: flash the final year, hold on it,
 // then go home.
 function onEnd() {
+    ended = true
     asks.value = ''
     yearShown.value = true
     flashing.value = true
@@ -103,7 +106,8 @@ onMounted(async () => {
         if (navigator.geolocation) geo = (await navigator.permissions.query({ name: 'geolocation' })).state
     }
     catch { /* no Permissions API: ask */ }
-    if (gone) return
+    // Left, or already over (a start right at the end): nothing more to ask.
+    if (gone || ended) return
     if (geo === 'granted') universe.locate()
     const following = universe.hasMotion && !universe.needsMotionPermission && saidYesToMotion()
     if (following) universe.enableMotion()

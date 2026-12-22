@@ -82,39 +82,44 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def kept(record, target, source):
+def kept(record, target, mark):
     # Already there, made from this very file, and not replaced since.
-    return target.exists() and record.get(target.name) == [*stamp(source), digest(target)]
+    return target.exists() and record.get(target.name) == [*mark, digest(target)]
 
 
-def make(record, target, source, *command):
+def make(record, target, mark, *command):
     # The old output is forgotten before it is replaced, so a run that stops
     # half-way cannot leave a broken file that passes for a finished one.
     if record.pop(target.name, None):
         save(record)
     run(*command)
-    record[target.name] = [*stamp(source), digest(target)]
+    record[target.name] = [*mark, digest(target)]
     save(record)
 
 
+# In both of these the source is noted before it is read. If it is replaced
+# while its output is being made, the record still describes the file that
+# was there before, and the next run makes the output again.
 def still(record, source, target):
-    if not kept(record, target, source):
-        make(record, target, source,
+    mark = stamp(source)
+    if not kept(record, target, mark):
+        make(record, target, mark,
              'magick', source, '-resize', f'{STILL_EDGE}x{STILL_EDGE}>', '-quality', '78', target)
 
 
 def clip(record, source, target, poster):
-    fresh = not kept(record, target, source)
+    mark = stamp(source)
+    fresh = not kept(record, target, mark)
     if fresh:
         scale = f"scale='if(gt(iw,ih),min({CLIP_EDGE},iw),-2)':'if(gt(iw,ih),-2,min({CLIP_EDGE},ih))'"
-        make(record, target, source,
+        make(record, target, mark,
              'ffmpeg', '-y', '-loglevel', 'error', '-i', source, '-t', CLIP_SECONDS, '-an',
              '-vf', f'{scale},fps=24', '-c:v', 'libx264', '-crf', '30', '-preset', 'slow',
              '-pix_fmt', 'yuv420p', '-movflags', '+faststart', target)
     # The poster is checked on its own: a run that stopped between the two
     # leaves a finished clip with no poster, or with the last clip's.
-    if fresh or not kept(record, poster, source):
-        make(record, poster, source,
+    if fresh or not kept(record, poster, mark):
+        make(record, poster, mark,
              'ffmpeg', '-y', '-loglevel', 'error', '-i', target, '-frames:v', '1', '-quality', '78', poster)
 
 
@@ -125,9 +130,14 @@ def main():
     items, made, owned = [], set(), set()
 
     images = sorted(p for p in (SOURCE / 'images').iterdir() if p.suffix.lower() in ('.png', '.jpg', '.jpeg', '.webp'))
+    videos = sorted(p for p in (SOURCE / 'videos').rglob('*') if p.suffix.lower() in ('.mp4', '.mov'))
+    # With nothing to build from, everything already published would be
+    # cleared away and the page left empty. That is more likely the sources
+    # not being where they should be than what was meant.
+    if not images and not videos:
+        raise SystemExit(f'No images or videos found in {SOURCE}: nothing was changed.')
     places = {slug(p): position(p) for p in reversed(images)}
 
-    videos = sorted(p for p in (SOURCE / 'videos').rglob('*') if p.suffix.lower() in ('.mp4', '.mov'))
     for source in videos:
         name = slug(source)
         if name in made:

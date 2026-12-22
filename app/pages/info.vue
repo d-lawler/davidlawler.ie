@@ -277,6 +277,11 @@ onMounted(async () => {
     const textWatch = new ResizeObserver(reshape)
     textWatch.observe(text)
     window.addEventListener('resize', reshape)
+    // If the wait above ran out first, the fonts can still arrive, and move
+    // words from one line to another without changing the size of the box.
+    document.fonts?.ready.then(() => {
+        if (live) reshape()
+    })
     undo.push(() => {
         textWatch.disconnect()
         window.removeEventListener('resize', reshape)
