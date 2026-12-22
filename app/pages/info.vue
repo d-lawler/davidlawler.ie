@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import gsap from 'gsap'
+import { exitsInPlace, letterEntrances, pick, wholeWordEntrances } from '~/utils/entrances'
 
 useHead({
     title: 'David Lawler',
@@ -11,35 +12,28 @@ const paragraphs = [
 ].map(paragraph => paragraph.split(' '))
 
 const words = paragraphs.flat()
+// Where each paragraph's first word comes among all of them.
+const starts = paragraphs.map((_, n) => paragraphs.slice(0, n).reduce((sum, paragraph) => sum + paragraph.length, 0))
 
-// "Born in 1988." is always at full strength; the rest waits to be read.
-const OPENING = 3
-// How strong a word is before it has been read.
-const FAINT = 0.22
-// How far away the roller is seen from, in radii.
-const VIEWED = 3
-// How far a line has turned away, as a cosine, when it has faded to nothing:
-// just short of the roller's rim as seen from there, past which lines would
-// show through from the back.
-const GONE = 1 / (VIEWED + 1) + 0.05
-// The same, in radians round the roller.
-const EDGE = Math.acos(GONE)
-// The most a line is blurred, right at the rim, in line heights.
-const BLUR = 0.14
-// How far a step taken with the phone turns the roller, in lines: about a
+// How far a step taken with the phone moves the page on, in lines: about a
 // reading pace at a walk.
 const STEP = 0.5
 
-const rootEl = ref<HTMLElement>()
-const stageEl = ref<HTMLElement>()
-const textEl = ref<HTMLElement>()
+const { random } = gsap.utils
 
-// Set once the roller is turning. It only ever shows a few lines, so from
-// then on screen readers are given the text whole, apart from it.
-const rolling = ref(false)
+const textEl = ref<HTMLElement>()
+const headEl = ref<HTMLElement>()
+const askEl = ref<HTMLElement>()
+
+// Set once the words are coming and going by themselves.
+const alive = ref(false)
+
+// The words that arrive letter by letter. They are picked once the page is
+// running, so the server and the browser first draw the same plain text.
+const lettered = ref(new Set<number>())
 
 // On a phone, the visitor is asked for its motion sensor. Set once the page
-// is running; empty until then and after an answer.
+// has arrived; empty until then and after an answer.
 const asksMotion = ref(false)
 let enableMotion = () => {}
 
@@ -51,306 +45,274 @@ function allow() {
 let stop = () => {}
 onBeforeUnmount(() => stop())
 
-// The text is wrapped round a roller that fills the screen and is turned by
-// scrolling. The line being read faces the reader; the lines before and
-// after it turn away, backwards, over the top and under the bottom, and are
-// gone before they reach the edge of the screen. Unread words are faint and
-// come up to full strength as the reading reaches them. The roller has no
-// end: after the last line there is a paragraph break and the text starts
-// again. On a phone with motion allowed, walking turns it too.
-onMounted(() => {
-    const root = rootEl.value
-    const stage = stageEl.value
-    const paragraph = textEl.value
-    if (!root || !stage || !paragraph) return
-    const wordEls = [...paragraph.querySelectorAll<HTMLElement>('.info-word')]
+// The text is a page that scrolls. Only the lines between the header and the
+// foot of the screen are in sight. Scrolling on, a line that comes up to the
+// header leaves, each word in its own way, and a new line arrives at the
+// bottom, as the words of the home page do; scrolling back is the same thing
+// the other way up. Words out of sight are only invisible: they can still be
+// read out, found and selected. On a phone with motion allowed, walking moves
+// the page on too.
+onMounted(async () => {
+    const text = textEl.value
+    const head = headEl.value
+    if (!text || !head) return
 
-    // Without motion, the text is a plain page that scrolls.
+    // Without motion, the text is a plain page.
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
 
-    root.classList.add('rolling')
-    rolling.value = true
+    // Everything set going below is undone here, however far it had got.
+    let live = true
+    const undo: (() => void)[] = []
+    stop = () => {
+        live = false
+        for (const fn of undo) fn()
+    }
 
-    // The lines the text has wrapped into, by where they sit in the flat
-    // paragraph (transforms do not move those measurements).
+    // As on the home page, a word of more than one letter has the same
+    // chance of arriving by its letters as there are entrances that do.
+    const byLetter = letterEntrances.length / (letterEntrances.length + wholeWordEntrances.length)
+    lettered.value = new Set(words.flatMap((word, i) => word.length > 1 && Math.random() < byLetter ? [i] : []))
+    alive.value = true
+    await nextTick()
+    if (!live) return
+
+    const wordEls = [...text.querySelectorAll<HTMLElement>('.info-word')]
+    const charEls = wordEls.map(el => [...el.querySelectorAll<HTMLElement>('.char')])
+    // Each word's movement, while it is arriving or leaving.
+    const moving: (gsap.core.Tween | undefined)[] = wordEls.map(() => undefined)
+    undo.push(() => {
+        for (const tween of moving) tween?.kill()
+    })
+
+    // Whether each word is in sight. They all start out of it.
+    const shown = wordEls.map(() => false)
+    for (const el of wordEls) el.classList.add('away')
+
+    // The lines the text has wrapped into, by where they sit on the page
+    // (a word's own movement does not change those measurements).
     interface Line {
-        // Its middle, in pixels down the page as it is laid out flat.
-        y: number
-        // Which row of the text it is.
-        row: number
+        // Its top edge, in pixels down the page.
+        top: number
         words: number[]
-        // How many letters come before each of its words, and in all.
-        before: number[]
-        letters: number
-        // How far each word's middle is from the middle of the page.
-        across: number[]
-        hidden: boolean
     }
     let lines: Line[] = []
     let lineHeight = 1
-    // The length of one turn: the text and the paragraph break after it.
-    let turn = 1
-    let radius = 1
-    let centre = 0
-    let edge = EDGE
-
-    // How far the roller has been turned, in pixels of text, and how far it
-    // has been asked to turn: it follows a little behind, so a mouse wheel
-    // turns it rather than jerking it. It cannot go back past the start.
-    let turned = 0
-    let wanted = 0
-    // Pixels a millisecond, while it runs on after a flick of the finger.
-    let coasting = 0
-    let dirty = true
+    // How far down the screen a line can come before it has left.
+    let ceiling = 0
 
     const measure = () => {
-        const was = turn
         lines = []
+        const textTop = text.getBoundingClientRect().top + window.scrollY
         let top = NaN
-        const middle = paragraph.offsetLeft + paragraph.clientWidth / 2
         wordEls.forEach((el, i) => {
-            // The lines start again as shown, so their words do too; drawing
-            // hides whichever are out of sight.
-            el.style.visibility = ''
             if (el.offsetTop !== top) {
                 top = el.offsetTop
-                lines.push({ y: top + el.offsetHeight / 2, row: 0, words: [], before: [], letters: 0, across: [], hidden: false })
+                lines.push({ top: textTop + top, words: [] })
             }
-            const line = lines[lines.length - 1]!
-            line.words.push(i)
-            line.before.push(line.letters)
-            line.across.push(el.offsetLeft + el.offsetWidth / 2 - middle)
-            line.letters += words[i]!.length + 1
+            lines[lines.length - 1]!.words.push(i)
         })
-        // The exact line height: the measured positions are whole pixels,
-        // and rows counted from those would drift over a long text.
         lineHeight = parseFloat(getComputedStyle(wordEls[0]!).lineHeight) || wordEls[0]!.offsetHeight
-        for (const line of lines) line.row = Math.round((line.y - lines[0]!.y) / lineHeight)
-        turn = (lines[lines.length - 1]!.row + 2) * lineHeight
-
-        // The roller is as tall as the screen; seen from three radii away it
-        // comes out smaller, which keeps it clear of the header.
-        radius = stage.clientHeight / 2
-        centre = stage.offsetTop + stage.clientHeight / 2
-
-        // A line is only in one place at a time, so no more than one turn of
-        // the text is ever in sight.
-        edge = Math.min(EDGE, turn / 2 / radius)
-
-        // The same place in the text, if the lines have changed.
-        if (was > 1) {
-            turned *= turn / was
-            wanted *= turn / was
-        }
-        dirty = true
+        // The head holds the text three lines down from the header's edge;
+        // a line has left once it is within a line of the header.
+        ceiling = head.offsetHeight - lineHeight
     }
 
-    // How strong each word is now, and how strong it is heading for.
-    const levels: number[] = wordEls.map((_, i) => i < OPENING ? 1 : FAINT)
-    const targets = [...levels]
+    // How far down the screen a line can reach: half a line short of its
+    // foot, or of the question about motion while that is being asked, so
+    // that no line sits underneath it.
+    const floor = () => (asksMotion.value && askEl.value ? askEl.value.getBoundingClientRect().top : window.innerHeight) - lineHeight * 0.5
 
-    const draw = () => {
-        // A line is read, left to right, as it passes the front.
-        const front = turned - lineHeight / 2
+    // A line is in sight between the header and that. One already in sight
+    // is given a little further before it goes than a line coming in needs,
+    // so a line resting on the edge does not flicker.
+    const inSight = (line: Line, foot: number) => {
+        const y = line.top - window.scrollY
+        const give = shown[line.words[0]!] ? lineHeight * 0.3 : 0
+        return y >= ceiling - give && y + lineHeight <= foot + give
+    }
+
+    // A word as it is laid out, with nothing in motion. Its movement is
+    // stopped as a whole (one that has not begun yet would otherwise still
+    // start, on letters it no longer moves), and whatever it had moved is
+    // put back.
+    const settle = (i: number) => {
+        moving[i]?.kill()
+        moving[i] = undefined
+        for (const part of [wordEls[i]!, ...charEls[i]!]) {
+            if (part.hasAttribute('style')) gsap.set(part, { clearProps: 'all' })
+        }
+    }
+
+    // A word arrives by one of the home page's entrances. The page's first
+    // words take their time, like the home page's; after that they keep up
+    // with the scrolling.
+    const arrive = (i: number, opening: boolean) => {
+        const el = wordEls[i]!
+        const chars = charEls[i]!
+        settle(i)
+        el.classList.remove('away')
+        moving[i] = gsap.from(chars.length ? chars : el, {
+            duration: opening ? random(0.6, 1.1) : random(0.5, 0.9),
+            delay: opening ? random(0.15, 0.75) : random(0, 0.25),
+            // Each word turns in its own space, wherever it is on the page.
+            transformPerspective: 600,
+            ...pick(chars.length ? letterEntrances : wholeWordEntrances).vars(),
+            clearProps: 'all',
+            onComplete: () => {
+                moving[i] = undefined
+            },
+        })
+    }
+
+    // And leaves by one of its exits.
+    const leave = (i: number) => {
+        const el = wordEls[i]!
+        settle(i)
+        moving[i] = gsap.to(el, {
+            ...pick(exitsInPlace)(),
+            transformPerspective: 600,
+            duration: random(0.3, 0.5),
+            delay: random(0, 0.15),
+            ease: 'power2.in',
+            onComplete: () => {
+                moving[i] = undefined
+                el.classList.add('away')
+                gsap.set(el, { clearProps: 'all' })
+            },
+        })
+    }
+
+    // Bring the words into line with where the page is. A line that passes
+    // from below the screen to above it in one go was never in sight, and
+    // nothing happens to it.
+    const update = (animate: boolean, opening = false) => {
+        const foot = floor()
         for (const line of lines) {
-            const along = line.row * lineHeight
-            // The nearest of its turns; before the first there is nothing.
-            const lap = Math.round((front - along) / turn)
-            const at = along + lap * turn
-            const angle = (at - front) / radius
-            if (lap < 0 || Math.abs(angle) >= edge) {
-                if (!line.hidden) for (const i of line.words) wordEls[i]!.style.visibility = 'hidden'
-                line.hidden = true
-                continue
+            const see = inSight(line, foot)
+            for (const i of line.words) {
+                if (shown[i] === see) continue
+                shown[i] = see
+                if (animate) {
+                    if (see) arrive(i, opening)
+                    else leave(i)
+                }
+                else {
+                    settle(i)
+                    wordEls[i]!.classList.toggle('away', !see)
+                }
             }
-            // Round the roller: up or down, further away and so smaller, and
-            // turned away and so flatter. The perspective is worked out here
-            // rather than left to the browser, which would also lean the
-            // ends of each line in towards the middle, like italics.
-            const turnedAway = Math.cos(angle)
-            const size = VIEWED / (VIEWED + 1 - turnedAway)
-            const y = (centre + Math.sin(angle) * radius * size - line.y).toFixed(2)
-            // How much of the screen a line's height takes up there, which
-            // comes down to nothing at the rim.
-            const flat = VIEWED * ((VIEWED + 1) * turnedAway - 1) / (VIEWED + 1 - turnedAway) ** 2
-            const scale = `scale(${size.toFixed(4)}, ${Math.max(flat, 0).toFixed(4)})`
-            const fade = Math.min((Math.cos(angle * EDGE / edge) - GONE) / 0.55, 1)
-            // Lines come in out of a blur at the bottom and go into one at
-            // the top, sharpening as they fade up.
-            const soft = (1 - Math.max(fade, 0)) ** 1.5 * lineHeight * BLUR
-            const filter = soft > 0.1 ? `blur(${soft.toFixed(2)}px)` : ''
-            const read = Math.min(Math.max((turned - at) / lineHeight, 0), 1) * line.letters
-            line.words.forEach((i, w) => {
-                targets[i] = i < OPENING || read > line.before[w]! ? 1 : FAINT
-                // Coming into sight, a word is already as it should be.
-                if (line.hidden) levels[i] = targets[i]!
-                else if (levels[i] !== targets[i]) dirty = true
-                const style = wordEls[i]!.style
-                style.transform = `translate(${(line.across[w]! * (size - 1)).toFixed(2)}px, ${y}px) ${scale}`
-                style.opacity = (levels[i]! * fade).toFixed(3)
-                style.filter = filter
-                if (line.hidden) style.visibility = ''
-            })
-            line.hidden = false
         }
     }
 
-    // Each frame: run on after a flick, follow what has been asked for,
-    // bring the words on towards their strength, and redraw if anything has
-    // changed.
+    // Each frame: glide on after a step, and catch up with any scrolling.
+    let moved = false
+    // Pixels a millisecond, while the page runs on after a step, and the
+    // part of a pixel not yet scrolled.
+    let coasting = 0
+    let owed = 0
     const tick = (_time: number, elapsed: number) => {
-        const delta = Math.min(elapsed, 50)
         if (coasting) {
-            wanted = Math.max(0, wanted + coasting * delta)
+            const delta = Math.min(elapsed, 50)
+            owed += coasting * delta
+            const whole = Math.trunc(owed)
+            if (whole) {
+                window.scrollBy(0, whole)
+                owed -= whole
+            }
             coasting *= Math.exp(-delta / 400)
-            if (Math.abs(coasting) < 0.002 || !wanted) coasting = 0
+            if (coasting < 0.002) coasting = owed = 0
         }
-        const behind = wanted - turned
-        if (behind) {
-            turned = Math.abs(behind) < 0.05 ? wanted : turned + behind * (1 - Math.exp(-delta / 90))
-            dirty = true
-        }
-        const step = 1 - Math.exp(-delta / 120)
-        for (let i = 0; i < levels.length; i++) {
-            const gap = targets[i]! - levels[i]!
-            if (!gap) continue
-            levels[i] = Math.abs(gap) < 0.005 ? targets[i]! : levels[i]! + gap * step
-            dirty = true
-        }
-        if (!dirty) return
-        dirty = false
-        draw()
+        if (!moved) return
+        moved = false
+        update(true)
     }
+    const onMove = () => {
+        moved = true
+    }
+    // The question coming or going changes how far down the lines can reach.
+    undo.push(watch(asksMotion, () => nextTick(onMove)))
 
-    const turnBy = (distance: number) => {
-        wanted = Math.max(0, wanted + distance)
-        coasting = 0
-    }
-
-    // A wheel or trackpad turns it directly (but leaves pinch-zoom alone).
-    const onWheel = (event: WheelEvent) => {
-        if (event.ctrlKey) return
-        event.preventDefault()
-        const unit = event.deltaMode === 1 ? lineHeight : event.deltaMode === 2 ? stage.clientHeight : 1
-        turnBy(event.deltaY * unit)
-    }
-
-    // A finger drags it, and a flick sends it running on.
-    let fingerAt = 0
-    let fingerTime = 0
-    let flick = 0
-    const onTouchStart = (event: TouchEvent) => {
-        coasting = 0
-        flick = 0
-        fingerAt = event.touches[0]!.clientY
-        fingerTime = event.timeStamp
-    }
-    const onTouchMove = (event: TouchEvent) => {
-        if (event.touches.length > 1) return
-        const y = event.touches[0]!.clientY
-        const moved = fingerAt - y
-        const took = Math.max(event.timeStamp - fingerTime, 1)
-        flick = 0.6 * (moved / took) + 0.4 * flick
-        fingerAt = y
-        fingerTime = event.timeStamp
-        turnBy(moved)
-    }
-    const onTouchEnd = (event: TouchEvent) => {
-        if (event.touches.length) return
-        // Only if the finger was still moving when it lifted.
-        if (event.timeStamp - fingerTime < 80) coasting = flick
-    }
-
-    // The keys that would scroll a page.
-    const onKey = (event: KeyboardEvent) => {
-        if (event.metaKey || event.ctrlKey || event.altKey) return
-        // Space on a button presses it, as it would on any page.
-        if (event.key === ' ' && event.target instanceof Element && event.target.closest('button')) return
-        const page = stage.clientHeight * 0.6
-        const distance = ({
-            'ArrowDown': lineHeight,
-            'ArrowUp': -lineHeight,
-            'PageDown': page,
-            'PageUp': -page,
-            ' ': event.shiftKey ? -page : page,
-            'Home': -wanted,
-        } as Record<string, number>)[event.key]
-        if (distance === undefined) return
-        event.preventDefault()
-        turnBy(distance)
-    }
-
-    // Walking with the phone: each step turns the roller on a little. The
+    // Walking with the phone: each step moves the page on a little. The
     // sensor cannot tell walking backwards from walking forwards, so it only
-    // ever turns onwards.
-    const onMotion = stepDetector(() => { coasting += lineHeight * STEP / 400 })
+    // ever goes onwards.
+    const onMotion = stepDetector(() => {
+        coasting += lineHeight * STEP / 400
+    })
     type Asks = { requestPermission?: () => Promise<string> }
     const motionAsks = (window.DeviceMotionEvent as unknown as Asks | undefined)?.requestPermission
     // An answer can come after the page has been left: nothing is listened
     // for then, as there would be nobody to stop it.
-    let live = true
     const listen = () => {
         if (live) window.addEventListener('devicemotion', onMotion)
     }
+    undo.push(() => window.removeEventListener('devicemotion', onMotion))
     // On an iPhone this has to run inside a tap.
     enableMotion = () => {
         motionAsks?.().then(listen, () => {})
     }
-    if ('DeviceMotionEvent' in window && window.matchMedia('(pointer: coarse)').matches) {
-        if (motionAsks) asksMotion.value = true
-        else listen()
-    }
+
+    // The page itself is out of sight until the fonts are in (app.vue), and
+    // the lines may change when they arrive: the words wait for that too.
+    await Promise.race([
+        document.fonts?.ready,
+        new Promise(resolve => setTimeout(resolve, 2000)),
+    ])
+    if (!live) return
 
     measure()
-    draw()
+    update(true, true)
     gsap.ticker.add(tick)
+    undo.push(() => gsap.ticker.remove(tick))
 
-    root.addEventListener('wheel', onWheel, { passive: false })
-    root.addEventListener('touchstart', onTouchStart, { passive: true })
-    root.addEventListener('touchmove', onTouchMove, { passive: true })
-    root.addEventListener('touchend', onTouchEnd, { passive: true })
-    root.addEventListener('touchcancel', onTouchEnd, { passive: true })
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('scroll', onMove, { passive: true })
+    undo.push(() => window.removeEventListener('scroll', onMove))
 
-    // The lines change when the stage does, or when the fonts arrive. The
-    // stage is watched rather than the window: its height is set by the app
-    // from the same resize, which can come after this page has heard of it.
-    const stageWatch = new ResizeObserver(measure)
-    stageWatch.observe(stage)
-    document.fonts?.ready.then(measure)
+    // The lines change when the text's box does, and how many are in sight
+    // when the window does. Words that change sides then do so at once: the
+    // page is being reshaped, not read.
+    const reshape = () => {
+        measure()
+        update(false)
+    }
+    const textWatch = new ResizeObserver(reshape)
+    textWatch.observe(text)
+    window.addEventListener('resize', reshape)
+    undo.push(() => {
+        textWatch.disconnect()
+        window.removeEventListener('resize', reshape)
+    })
 
-    stop = () => {
-        live = false
-        gsap.ticker.remove(tick)
-        root.removeEventListener('wheel', onWheel)
-        root.removeEventListener('touchstart', onTouchStart)
-        root.removeEventListener('touchmove', onTouchMove)
-        root.removeEventListener('touchend', onTouchEnd)
-        root.removeEventListener('touchcancel', onTouchEnd)
-        window.removeEventListener('keydown', onKey)
-        stageWatch.disconnect()
-        window.removeEventListener('devicemotion', onMotion)
+    if ('DeviceMotionEvent' in window && window.matchMedia('(pointer: coarse)').matches) {
+        if (motionAsks) {
+            // Asked once the page has arrived. The question is fixed to the
+            // screen, which it can only be when the page's way in is over.
+            const asking = setTimeout(() => {
+                asksMotion.value = true
+            }, 1600)
+            undo.push(() => clearTimeout(asking))
+        }
+        else {
+            listen()
+        }
     }
 })
 </script>
 
 <template>
-    <div ref="rootEl" class="info">
-        <div ref="stageEl" class="info-stage">
-            <div class="info-head" aria-hidden="true" />
-            <div ref="textEl" class="info-text" :aria-hidden="rolling || undefined">
-                <p v-for="(paragraph, n) in paragraphs" :key="n">
-                    <template v-for="(word, i) in paragraph" :key="i"><span class="word info-word">{{ word }}</span>{{ ' ' }}</template>
-                </p>
-            </div>
-            <!-- On the roller only the lines in sight can be read; screen readers get the whole text. -->
-            <div v-if="rolling" class="sr-only">
-                <p v-for="(paragraph, n) in paragraphs" :key="n">{{ paragraph.join(' ') }}</p>
-            </div>
-            <div class="info-foot" aria-hidden="true" />
+    <div class="info" :class="{ alive }">
+        <div ref="headEl" class="info-head" aria-hidden="true" />
+        <div ref="textEl" class="info-text">
+            <p v-for="(paragraph, n) in paragraphs" :key="n">
+                <template v-for="(word, i) in paragraph" :key="i"><span class="word info-word"><template v-if="lettered.has(starts[n]! + i)">
+                    <!-- Letters are for the animation; screen readers get the whole word. -->
+                    <span aria-hidden="true"><span v-for="(char, c) in word" :key="c" class="char">{{ char }}</span></span>
+                    <span class="sr-only">{{ word }}</span>
+                </template><template v-else>{{ word }}</template></span>{{ ' ' }}</template>
+            </p>
         </div>
+        <div class="info-foot" aria-hidden="true" />
         <Transition name="fade">
-            <p v-if="asksMotion" class="info-ask">
+            <p v-if="asksMotion" ref="askEl" class="info-ask">
                 <span>Allow motion to read by walking?</span>
                 <span class="info-ask-actions">
                     <button type="button" @click="allow">Allow</button>
@@ -362,43 +324,33 @@ onMounted(() => {
 </template>
 
 <style scoped lang="scss">
-// The same type and margins as the home page.
+// The same type and margins as the home page. A word on its way in or out
+// can swing past the side of the page; it is cut off there, or on a phone
+// the page would widen to hold it and everything would shrink to fit.
 .info {
     min-height: var(--app-height, 100dvh);
     padding: 0 $grid-gutter;
+    overflow-x: clip;
 
     @media (max-width: 768px) {
         padding: 0 10px;
     }
 }
 
-// Set once the page is running. The page is one screen and does not scroll:
-// wheel, finger and keys turn the roller instead.
-.info.rolling {
+// The words are measured from here.
+.info-text {
     position: relative;
-    height: var(--app-height, 100dvh);
-    overflow: hidden;
-    overflow: clip;
-    overscroll-behavior: none;
-    touch-action: pinch-zoom;
-
-    .info-stage {
-        height: 100%;
-    }
-
-    .info-word {
-        will-change: transform, opacity, filter;
-    }
-
-    .info-head,
-    .info-foot {
-        display: none;
-    }
 }
 
-// Without the roller the text is a plain page. The space above it stays at
-// the top of the screen and the space below it stays at the bottom, so the
-// text fades away before it reaches the header or the bottom edge.
+// A word that is out of sight: gone to the eye, still there to be read out.
+.info-word.away {
+    opacity: 0;
+}
+
+// The space above the text stays at the top of the screen and the space
+// below it stays at the bottom. On the plain page (no motion, or before the
+// page is running) the text fades away under them, before it reaches the
+// header or the bottom edge.
 .info-head,
 .info-foot {
     position: sticky;
@@ -427,9 +379,23 @@ onMounted(() => {
     background: linear-gradient(to bottom, rgba($color-bg, 0), $color-bg 82%);
 }
 
+// When the words come and go by themselves, they arrive above the bottom
+// edge and leave a line short of the header, so the lines in sight need no
+// fading: the head only closes over a word still on its way out, across the
+// line between the text and the header.
+.info.alive {
+    .info-head {
+        background: linear-gradient(to bottom, $color-bg calc(var(--edge) + var(--line)), rgba($color-bg, 0) calc(var(--edge) + var(--line) * 2));
+    }
+
+    .info-foot {
+        background: none;
+    }
+}
+
 // The question about motion, small, at the foot of the screen.
 .info-ask {
-    position: absolute;
+    position: fixed;
     left: 50%;
     bottom: calc(24px + env(safe-area-inset-bottom, 0px));
     z-index: 2;

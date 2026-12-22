@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import gsap from 'gsap'
 import { Flip } from 'gsap/Flip'
+import { entrances, exits, letterEntrances, pick, wholeWordEntrances, type Entrance } from '~/utils/entrances'
 import { morph, tokenize, type KeyedToken, type Token } from '~/utils/morph'
 
 useHead({
@@ -39,52 +40,6 @@ const words = ref<KeyedToken[]>(tokenize('David Lawler')
 let reducedMotion = false
 
 const { random } = gsap.utils
-
-// Each new word gets one of these entrances at random, with its own delay,
-// so the text assembles itself all over the paragraph rather than sweeping
-// left to right. `chars` entrances animate the word's letters individually.
-interface Entrance {
-    chars?: boolean
-    vars: () => gsap.TweenVars
-}
-
-const entrances: Entrance[] = [
-    // Rise out of a blur.
-    { vars: () => ({ yPercent: 90, opacity: 0, filter: 'blur(8px)', ease: 'expo.out' }) },
-    // Drop in from above.
-    { vars: () => ({ yPercent: -90, opacity: 0, filter: 'blur(8px)', ease: 'expo.out' }) },
-    // Pop up from nothing with overshoot.
-    { vars: () => ({ scale: 0.2, opacity: 0, ease: 'back.out(2.6)' }) },
-    // Hinge up off the baseline.
-    { vars: () => ({ rotateX: -100, transformOrigin: '50% 100%', opacity: 0, ease: 'power4.out' }) },
-    // Swing in at a slight tilt.
-    { vars: () => ({ rotate: random(-14, 14), x: random(-24, 24), opacity: 0, ease: 'elastic.out(1, 0.55)' }) },
-    // Stretch in from a smear.
-    { vars: () => ({ scaleX: 2.2, transformOrigin: '0% 50%', opacity: 0, filter: 'blur(12px)', ease: 'expo.out' }) },
-    // Type on, letter by letter.
-    { chars: true, vars: () => ({ opacity: 0, duration: 0.01, stagger: 0.035, ease: 'none' }) },
-    // Letters converge from a scatter.
-    { chars: true, vars: () => ({ x: () => random(-30, 30), y: () => random(-30, 30), rotate: () => random(-60, 60), opacity: 0, stagger: { each: 0.02, from: 'random' }, ease: 'expo.out' }) },
-    // Letters flip up one after another.
-    { chars: true, vars: () => ({ rotateX: -90, yPercent: 40, opacity: 0, transformOrigin: '50% 100%', stagger: 0.025, ease: 'back.out(2)' }) },
-]
-
-const wholeWordEntrances = entrances.filter(e => !e.chars)
-const letterEntrances = entrances.filter(e => e.chars)
-
-function pick<T>(list: T[]) {
-    return list[Math.floor(Math.random() * list.length)]!
-}
-
-// Departing words leave in one of these ways.
-const exits: (() => gsap.TweenVars)[] = [
-    () => ({ yPercent: -70, opacity: 0, filter: 'blur(8px)' }),
-    () => ({ yPercent: 70, opacity: 0, filter: 'blur(8px)' }),
-    () => ({ scale: 0.4, opacity: 0 }),
-    () => ({ rotateX: 90, transformOrigin: '50% 0%', opacity: 0 }),
-    () => ({ x: random(-40, 40), opacity: 0, filter: 'blur(12px)' }),
-    () => ({ letterSpacing: '0.4em', opacity: 0, filter: 'blur(6px)' }),
-]
 
 // Entrance chosen for each fresh word id; read while rendering to decide
 // whether the word is split into letters.
