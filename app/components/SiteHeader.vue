@@ -54,6 +54,13 @@ function grow() {
     if (closing) {
         const tween = closing
         closing = undefined
+        // Not yet begun: there is nothing to run back through, and a tween
+        // reversed at its very start never reports that it has finished.
+        if (!tween.progress()) {
+            tween.kill()
+            gsap.set(extras(), { clearProps: 'all' })
+            return Promise.resolve()
+        }
         return new Promise<void>((resolve) => {
             tween.eventCallback('onReverseComplete', () => {
                 gsap.set(extras(), { clearProps: 'all' })

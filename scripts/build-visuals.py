@@ -15,13 +15,15 @@ this again. A still with the same name as a video is skipped: it is a frame of
 that video. A leading "012_" on a file name is only there for sorting.
 
 An output is only kept from an earlier run if .built.json says it was made from
-the very file now behind it (same path, size and date); a name alone can pass
-from one source to another when files are added or removed. Without that
-record, everything is made again.
+the very file now behind it (same path, size and date) and is still the file
+that was made then (same contents); a name alone can pass from one source to
+another when files are added or removed, and an output can be put back from an
+older commit. Without that record, everything is made again.
 
 visuals-assets/ is not in the repo: the sources are large. Needs ImageMagick
 (magick) and ffmpeg.
 """
+import hashlib
 import json
 import re
 import subprocess
@@ -76,9 +78,13 @@ def save(record):
     RECORD.write_text(json.dumps(record, indent=1, sort_keys=True) + '\n')
 
 
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def kept(record, target, source):
-    # Already there, and made from this very file.
-    return target.exists() and record.get(target.name) == stamp(source)
+    # Already there, made from this very file, and not replaced since.
+    return target.exists() and record.get(target.name) == [*stamp(source), digest(target)]
 
 
 def make(record, target, source, *command):
@@ -87,7 +93,7 @@ def make(record, target, source, *command):
     if record.pop(target.name, None):
         save(record)
     run(*command)
-    record[target.name] = stamp(source)
+    record[target.name] = [*stamp(source), digest(target)]
     save(record)
 
 

@@ -455,8 +455,9 @@ export function createUniverse(canvas: HTMLCanvasElement, data: StarData, opts: 
             enu([ca, -sa, 0], tgtR)
             enu([-sa * sl, -ca * sl, cl], tgtU)
         }
-        // Ease towards the phone's orientation so sensor jitter doesn't shake the sky.
-        const k = gyro && !first ? 0.25 : 1
+        // Ease towards the phone's orientation so sensor jitter doesn't shake the sky:
+        // a quarter of the way each sixtieth of a second, whatever the frame rate.
+        const k = gyro && !first ? 1 - Math.pow(0.75, dt * 60) : 1
         for (let i = 0; i < 3; i++) {
             camR[i] = camR[i]! + (tgtR[i]! - camR[i]!) * k
             camU[i] = camU[i]! + (tgtU[i]! - camU[i]!) * k
@@ -894,6 +895,8 @@ export function createUniverse(canvas: HTMLCanvasElement, data: StarData, opts: 
 
     const onVisibility = () => {
         if (document.hidden) stopBuzz()
+        // Back in view: the time spent hidden is not time the model has run.
+        else last = performance.now()
     }
 
     resize()

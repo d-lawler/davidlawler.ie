@@ -42,6 +42,8 @@ let deck: Visual[] = []
 const dealt: Visual[] = []
 function deal() {
     if (!deck.length) deck = visuals.filter(visual => !shown.value.includes(visual))
+    // With no more visuals than places, every one is already on show: they come round again.
+    if (!deck.length) deck = [...visuals]
     let best = 0, bestScore = -Infinity
     for (let n = 0; n < Math.min(8, deck.length); n++) {
         const at = Math.floor(Math.random() * deck.length)
@@ -97,6 +99,8 @@ const smooth = (a: number, b: number, v: number) => {
 // phone with motion allowed, turning the phone looks around and each step
 // you take carries you forward.
 onMounted(async () => {
+    // Nothing to show.
+    if (!visuals.length) return
     for (let i = 0; i < SLOTS; i++) shown.value.push(deal())
     await nextTick()
     // Left the page before it got going.

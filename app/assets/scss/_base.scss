@@ -36,7 +36,8 @@ html {
 
 // Nothing draws a ring when it is clicked, or flashes when it is tapped.
 // Reached with the keyboard, a link or button is marked with a fine line in
-// the blue of selected text, at a fifth of its strength.
+// the blue of selected text, at a fifth of its strength, over a fainter wash
+// of the same blue. The wash has to win over a button's own "no background".
 *:focus {
   outline: none;
 }
@@ -44,6 +45,7 @@ html {
 *:focus-visible {
   outline: 1px solid rgba(#00f, 0.2);
   outline-offset: 0.15em;
+  background-color: rgba(#00f, 0.1) !important;
 }
 
 * {

@@ -46,10 +46,28 @@ function onEnd() {
     later(() => navigateTo('/'), 1600 + 5000)
 }
 
+// A yes to motion is kept, so it is asked for once: on a later visit, where
+// the phone itself has nothing more to ask, the sky follows it straight away.
+const MOTION_YES = 'universe-motion'
+function saidYesToMotion() {
+    try {
+        return localStorage.getItem(MOTION_YES) === '1'
+    }
+    catch {
+        return false
+    }
+}
+
 // The visitor's answer to the prompt. Motion access has to be requested from
 // inside the click itself, so it goes first.
 function allow() {
     universe?.enableMotion()
+    if (asks.value.includes('motion')) {
+        try {
+            localStorage.setItem(MOTION_YES, '1')
+        }
+        catch { /* nowhere to keep it: asked again next time */ }
+    }
     if (asks.value.includes('location')) universe?.locate()
     asks.value = ''
 }
@@ -78,9 +96,8 @@ onMounted(async () => {
     })
 
     // Ask only for what is still open: location, unless the browser has
-    // already settled it either way, and motion on a phone. A visitor who
-    // has already granted location has said yes to their own sky once: where
-    // the phone asks nothing more for motion, they are not asked again.
+    // already settled it either way, and motion on a phone, unless the
+    // visitor has said yes to it here before and the phone asks nothing more.
     let geo = navigator.geolocation ? 'prompt' : 'denied'
     try {
         if (navigator.geolocation) geo = (await navigator.permissions.query({ name: 'geolocation' })).state
@@ -88,8 +105,9 @@ onMounted(async () => {
     catch { /* no Permissions API: ask */ }
     if (gone) return
     if (geo === 'granted') universe.locate()
-    if (geo === 'granted' && !universe.needsMotionPermission) universe.enableMotion()
-    else asks.value = [geo === 'prompt' && 'location', universe.hasMotion && 'motion'].filter(Boolean).join(' and ')
+    const following = universe.hasMotion && !universe.needsMotionPermission && saidYesToMotion()
+    if (following) universe.enableMotion()
+    asks.value = [geo === 'prompt' && 'location', universe.hasMotion && !following && 'motion'].filter(Boolean).join(' and ')
     if (!asks.value) yearShown.value = true
     // Unanswered, the prompt bows out. TODO: back to 25 s once its design is settled.
     later(() => { asks.value = '' }, 60000)
