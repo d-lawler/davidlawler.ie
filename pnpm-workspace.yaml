@@ -1,0 +1,6 @@
+packages:
+  - .
+
+overrides:
+  '@mapbox/node-pre-gyp>tar': ^8.0.2
+  'readdir-glob>minimatch': ^11.0.8
