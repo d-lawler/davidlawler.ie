@@ -246,12 +246,12 @@ export function createUniverse(canvas: HTMLCanvasElement, data: StarData, opts: 
         const from = new Date(y, 0, 1).getTime(), to = new Date(y + 1, 0, 1).getTime()
         return y + (openedAt - from) / (to - from)
     })()
-    // East, north and up at the viewer, as equatorial vectors. `spin` is how far
-    // the Earth has turned since the page opened.
+    // East, north and up at the viewer, as equatorial vectors. The ground is
+    // held as it was when the page opened: from the first frame the clock runs
+    // weeks to the second, far too fast for the Earth's turning to be followed.
     const east: V3 = [0, 1, 0], north: V3 = [0, 0, 1], up: V3 = [1, 0, 0]
-    let spin = 0
     function setHorizon() {
-        const lst = gmst(openedAt) + lon + spin
+        const lst = gmst(openedAt) + lon
         east[0] = -Math.sin(lst)
         east[1] = Math.cos(lst)
         north[0] = -Math.sin(lat) * Math.cos(lst)
@@ -656,17 +656,10 @@ export function createUniverse(canvas: HTMLCanvasElement, data: StarData, opts: 
     let s = clamp(opts.startAt ?? 0, 0, TOTAL - 0.01)
     // The galaxy keeps its own clock. It follows model time until that outruns
     // the eye, then holds a pace you can follow instead of dissolving into noise.
-    // The Earth's spin does the same, then lets go of the ground altogether.
     const GAL_RATE = 6e6
     let tGal = 0
-    const spinStep = (rate: number, dt: number) => {
-        const sps = rate * YEAR_S // model seconds per second
-        return Math.min(7.2921159e-5 * sps, 0.6) * (1 - ss(4.3, 5.5, Math.log10(sps))) * dt
-    }
     for (let k = 0, n = Math.ceil(s * 30); k < n; k++) { // catch up when starting part-way through
-        const c = clock(k / 30)
-        tGal += Math.min(c.rate, GAL_RATE) / 30
-        spin += spinStep(c.rate, 1 / 30)
+        tGal += Math.min(clock(k / 30).rate, GAL_RATE) / 30
     }
     let running = true, last = performance.now(), raf = 0
 
@@ -722,7 +715,8 @@ export function createUniverse(canvas: HTMLCanvasElement, data: StarData, opts: 
            fades once it moves too far between frames to be more than a blur. */
         const smear = (period: number) => 1 - ss(0.1, 0.7, 2 * Math.PI * rate / period * Math.max(dt, 1 / 60))
         const kYear = smear(1), kMonth = smear(0.0748)
-        if (kMonth > 0.02) {
+        // The Moon blurs out first; the Sun and planets stay until they do.
+        if (kYear > 0.02 || kMonth > 0.02) {
             const T = (julian(nowMs) - 2451545) / 36525
             const earth = heliocentric(EARTH.el, EARTH.rate, T)
             const body = (dir: V3, name: string, ch0: string, c: RGB, I: number, k: number) => {
@@ -882,7 +876,6 @@ export function createUniverse(canvas: HTMLCanvasElement, data: StarData, opts: 
         if (running) {
             const { rate } = clock(s)
             tGal += Math.min(rate, GAL_RATE) * dt
-            spin += spinStep(rate, dt)
             s = Math.min(TOTAL, s + dt)
         }
         setHorizon()

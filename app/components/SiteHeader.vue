@@ -18,6 +18,9 @@ const letters = [...'David Lawler'].map((char, i, all) => ({
 const extras = () => [...nameEl.value?.querySelectorAll<HTMLElement>('.extra') ?? []]
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
+// The name closing up, while it is on its way.
+let closing: gsap.core.Tween | undefined
+
 // "David Lawler" closes up into "DL".
 async function shrink() {
     if (name.value !== 'name' || calm()) {
@@ -25,7 +28,9 @@ async function shrink() {
         return
     }
     await nextTick()
-    gsap.to(extras(), {
+    // Already home again: the name stays as it is.
+    if (route.path === '/') return
+    closing = gsap.to(extras(), {
         width: 0,
         opacity: 0,
         filter: 'blur(6px)',
@@ -33,6 +38,7 @@ async function shrink() {
         ease: 'expo.inOut',
         stagger: { amount: 0.2, from: 'end' },
         onComplete: () => {
+            closing = undefined
             name.value = 'short'
             gsap.set(extras(), { clearProps: 'all' })
         },
@@ -43,6 +49,19 @@ async function shrink() {
 function grow() {
     const was = name.value
     name.value = 'name'
+    // Home again before the name had finished closing up: it opens back out
+    // from wherever it had got to, rather than ending on "DL".
+    if (closing) {
+        const tween = closing
+        closing = undefined
+        return new Promise<void>((resolve) => {
+            tween.eventCallback('onReverseComplete', () => {
+                gsap.set(extras(), { clearProps: 'all' })
+                resolve()
+            })
+            tween.reverse()
+        })
+    }
     if (was !== 'short' || calm()) return Promise.resolve()
     return new Promise<void>((resolve) => {
         nextTick(() => {

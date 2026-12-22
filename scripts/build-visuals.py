@@ -8,10 +8,16 @@ Reads   visuals-assets/images/*.png|jpg|webp   (stills, e.g. exported from Figma
 Writes  public/visuals-media/<name>.webp             (stills, at most 1000px on the long edge)
         public/visuals-media/<name>.mp4 + .webp      (silent 8-second loops and their first frame)
         app/utils/visuals.ts                   (the list the page reads)
+        visuals-assets/.built.json             (which source each output was made from)
 
 To take something off the page, move its file out of those two folders and run
 this again. A still with the same name as a video is skipped: it is a frame of
 that video. A leading "012_" on a file name is only there for sorting.
+
+An output is only kept from an earlier run if .built.json says it was made from
+the very file now behind it (same path, size and date); a name alone can pass
+from one source to another when files are added or removed. Without that
+record, everything is made again.
 
 visuals-assets/ is not in the repo: the sources are large. Needs ImageMagick
 (magick) and ffmpeg.
@@ -25,6 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / 'visuals-assets'
 OUT = ROOT / 'public' / 'visuals-media'
 LIST = ROOT / 'app' / 'utils' / 'visuals.ts'
+RECORD = SOURCE / '.built.json'
 
 STILL_EDGE = 1000   # px, long edge
 CLIP_EDGE = 720     # px, long edge
@@ -52,23 +59,64 @@ def size(path):
     return int(width), int(height)
 
 
-def still(source, target):
-    if not target.exists() or target.stat().st_mtime < source.stat().st_mtime:
-        run('magick', source, '-resize', f'{STILL_EDGE}x{STILL_EDGE}>', '-quality', '78', target)
+def stamp(source):
+    # What tells one source file from another, and from an earlier version of itself.
+    stat = source.stat()
+    return [source.relative_to(SOURCE).as_posix(), stat.st_size, stat.st_mtime_ns]
 
 
-def clip(source, target, poster):
-    if not target.exists() or target.stat().st_mtime < source.stat().st_mtime:
+def load():
+    try:
+        return json.loads(RECORD.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save(record):
+    RECORD.write_text(json.dumps(record, indent=1, sort_keys=True) + '\n')
+
+
+def kept(record, target, source):
+    # Already there, and made from this very file.
+    return target.exists() and record.get(target.name) == stamp(source)
+
+
+def make(record, target, source, *command):
+    # The old output is forgotten before it is replaced, so a run that stops
+    # half-way cannot leave a broken file that passes for a finished one.
+    if record.pop(target.name, None):
+        save(record)
+    run(*command)
+    record[target.name] = stamp(source)
+    save(record)
+
+
+def still(record, source, target):
+    if not kept(record, target, source):
+        make(record, target, source,
+             'magick', source, '-resize', f'{STILL_EDGE}x{STILL_EDGE}>', '-quality', '78', target)
+
+
+def clip(record, source, target, poster):
+    fresh = not kept(record, target, source)
+    if fresh:
         scale = f"scale='if(gt(iw,ih),min({CLIP_EDGE},iw),-2)':'if(gt(iw,ih),-2,min({CLIP_EDGE},ih))'"
-        run('ffmpeg', '-y', '-loglevel', 'error', '-i', source, '-t', CLIP_SECONDS, '-an',
-            '-vf', f'{scale},fps=24', '-c:v', 'libx264', '-crf', '30', '-preset', 'slow',
-            '-pix_fmt', 'yuv420p', '-movflags', '+faststart', target)
-        run('ffmpeg', '-y', '-loglevel', 'error', '-i', target, '-frames:v', '1', '-quality', '78', poster)
+        make(record, target, source,
+             'ffmpeg', '-y', '-loglevel', 'error', '-i', source, '-t', CLIP_SECONDS, '-an',
+             '-vf', f'{scale},fps=24', '-c:v', 'libx264', '-crf', '30', '-preset', 'slow',
+             '-pix_fmt', 'yuv420p', '-movflags', '+faststart', target)
+    # The poster is checked on its own: a run that stopped between the two
+    # leaves a finished clip with no poster, or with the last clip's.
+    if fresh or not kept(record, poster, source):
+        make(record, poster, source,
+             'ffmpeg', '-y', '-loglevel', 'error', '-i', target, '-frames:v', '1', '-quality', '78', poster)
 
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    items, made = [], set()
+    record = load()
+    # The files each visual owns: its image, and for a clip its video as well.
+    items, made, owned = [], set(), set()
 
     images = sorted(p for p in (SOURCE / 'images').iterdir() if p.suffix.lower() in ('.png', '.jpg', '.jpeg', '.webp'))
     places = {slug(p): position(p) for p in reversed(images)}
@@ -78,10 +126,11 @@ def main():
         name = slug(source)
         if name in made:
             continue
-        clip(source, OUT / f'{name}.mp4', OUT / f'{name}.webp')
+        clip(record, source, OUT / f'{name}.mp4', OUT / f'{name}.webp')
         width, height = size(OUT / f'{name}.webp')
         items.append({'src': f'/visuals-media/{name}.webp', 'video': f'/visuals-media/{name}.mp4', 'width': width, 'height': height, 'place': places.get(name, 0)})
         made.add(name)
+        owned |= {f'{name}.mp4', f'{name}.webp'}
 
     clips = set(made)
     for source in images:
@@ -93,16 +142,19 @@ def main():
         while name in made:
             count += 1
             name = f'{base}-{count}'
-        still(source, OUT / f'{name}.webp')
+        still(record, source, OUT / f'{name}.webp')
         width, height = size(OUT / f'{name}.webp')
         items.append({'src': f'/visuals-media/{name}.webp', 'width': width, 'height': height, 'place': position(source)})
         made.add(name)
+        owned.add(f'{name}.webp')
 
-    # Anything left in public/visuals-media from an earlier run that is no longer wanted.
-    wanted = {f'{name}.webp' for name in made} | {f'{name}.mp4' for name in made}
+    # Anything left in public/visuals-media from an earlier run that no visual
+    # owns now: it would otherwise go on being served. That includes the video
+    # of a clip whose name has passed to a still.
     for old in OUT.iterdir():
-        if old.name not in wanted:
+        if old.name not in owned:
             old.unlink()
+    save({name: source for name, source in record.items() if name in owned})
 
     lines = [
         '// Generated by scripts/build-visuals.py from visuals-assets/. Do not edit by hand.',

@@ -215,7 +215,7 @@ onMounted(async () => {
         aimX = Math.max(-LOOK, Math.min(LOOK, -yaw))
         aimY = Math.max(-LOOK, Math.min(LOOK, pitch))
         // Turned past the edge, straight ahead follows, so turning back responds at once.
-        if (Math.abs(yaw) > LOOK) alpha0 = (event.alpha + Math.sign(yaw) * LOOK + 360) % 360
+        if (Math.abs(yaw) > LOOK) alpha0 = (event.alpha - Math.sign(yaw) * LOOK + 360) % 360
         if (Math.abs(pitch) > LOOK) beta0 = event.beta - Math.sign(pitch) * LOOK
     }
 
@@ -225,7 +225,11 @@ onMounted(async () => {
     type Asks = { requestPermission?: () => Promise<string> }
     const orientationAsks = (window.DeviceOrientationEvent as unknown as Asks | undefined)?.requestPermission
     const motionAsks = (window.DeviceMotionEvent as unknown as Asks | undefined)?.requestPermission
+    // An answer can come after the page has been left: nothing is listened
+    // for then, as there would be nobody to stop it.
+    let live = true
     const listen = () => {
+        if (!live) return
         window.addEventListener('deviceorientation', onOrientation)
         window.addEventListener('devicemotion', onMotion)
     }
@@ -324,6 +328,7 @@ onMounted(async () => {
     raf = requestAnimationFrame(frame)
 
     stop = () => {
+        live = false
         cancelAnimationFrame(raf)
         stage.removeEventListener('wheel', onWheel)
         stage.removeEventListener('pointerdown', onDown)

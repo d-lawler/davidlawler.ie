@@ -78,7 +78,9 @@ onMounted(async () => {
     })
 
     // Ask only for what is still open: location, unless the browser has
-    // already settled it either way, and motion on a phone.
+    // already settled it either way, and motion on a phone. A visitor who
+    // has already granted location has said yes to their own sky once: where
+    // the phone asks nothing more for motion, they are not asked again.
     let geo = navigator.geolocation ? 'prompt' : 'denied'
     try {
         if (navigator.geolocation) geo = (await navigator.permissions.query({ name: 'geolocation' })).state
@@ -111,7 +113,7 @@ onBeforeUnmount(() => {
         </Transition>
         <Transition name="soft">
             <p v-if="asks" class="universe-chip universe-ask">
-                <span>Allow {{ asks.includes('motion') ? 'motion' : 'location' }} to see your own sky?</span>
+                <span>Allow {{ asks }} to see your own sky?</span>
                 <span class="universe-ask-actions">
                     <button type="button" @click="allow">Allow</button>
                     <button type="button" @click="decline">No thanks</button>

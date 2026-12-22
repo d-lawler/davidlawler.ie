@@ -34,6 +34,10 @@ const rootEl = ref<HTMLElement>()
 const stageEl = ref<HTMLElement>()
 const textEl = ref<HTMLElement>()
 
+// Set once the roller is turning. It only ever shows a few lines, so from
+// then on screen readers are given the text whole, apart from it.
+const rolling = ref(false)
+
 // On a phone, the visitor is asked for its motion sensor. Set once the page
 // is running; empty until then and after an answer.
 const asksMotion = ref(false)
@@ -65,6 +69,7 @@ onMounted(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
 
     root.classList.add('rolling')
+    rolling.value = true
 
     // The lines the text has wrapped into, by where they sit in the flat
     // paragraph (transforms do not move those measurements).
@@ -104,6 +109,9 @@ onMounted(() => {
         let top = NaN
         const middle = paragraph.offsetLeft + paragraph.clientWidth / 2
         wordEls.forEach((el, i) => {
+            // The lines start again as shown, so their words do too; drawing
+            // hides whichever are out of sight.
+            el.style.visibility = ''
             if (el.offsetTop !== top) {
                 top = el.offsetTop
                 lines.push({ y: top + el.offsetHeight / 2, row: 0, words: [], before: [], letters: 0, across: [], hidden: false })
@@ -256,6 +264,8 @@ onMounted(() => {
     // The keys that would scroll a page.
     const onKey = (event: KeyboardEvent) => {
         if (event.metaKey || event.ctrlKey || event.altKey) return
+        // Space on a button presses it, as it would on any page.
+        if (event.key === ' ' && event.target instanceof Element && event.target.closest('button')) return
         const page = stage.clientHeight * 0.6
         const distance = ({
             'ArrowDown': lineHeight,
@@ -276,7 +286,12 @@ onMounted(() => {
     const onMotion = stepDetector(() => { coasting += lineHeight * STEP / 400 })
     type Asks = { requestPermission?: () => Promise<string> }
     const motionAsks = (window.DeviceMotionEvent as unknown as Asks | undefined)?.requestPermission
-    const listen = () => window.addEventListener('devicemotion', onMotion)
+    // An answer can come after the page has been left: nothing is listened
+    // for then, as there would be nobody to stop it.
+    let live = true
+    const listen = () => {
+        if (live) window.addEventListener('devicemotion', onMotion)
+    }
     // On an iPhone this has to run inside a tap.
     enableMotion = () => {
         motionAsks?.().then(listen, () => {})
@@ -297,11 +312,15 @@ onMounted(() => {
     root.addEventListener('touchcancel', onTouchEnd, { passive: true })
     window.addEventListener('keydown', onKey)
 
-    // The lines change when the window does, or when the fonts arrive.
-    window.addEventListener('resize', measure)
+    // The lines change when the stage does, or when the fonts arrive. The
+    // stage is watched rather than the window: its height is set by the app
+    // from the same resize, which can come after this page has heard of it.
+    const stageWatch = new ResizeObserver(measure)
+    stageWatch.observe(stage)
     document.fonts?.ready.then(measure)
 
     stop = () => {
+        live = false
         gsap.ticker.remove(tick)
         root.removeEventListener('wheel', onWheel)
         root.removeEventListener('touchstart', onTouchStart)
@@ -309,7 +328,7 @@ onMounted(() => {
         root.removeEventListener('touchend', onTouchEnd)
         root.removeEventListener('touchcancel', onTouchEnd)
         window.removeEventListener('keydown', onKey)
-        window.removeEventListener('resize', measure)
+        stageWatch.disconnect()
         window.removeEventListener('devicemotion', onMotion)
     }
 })
@@ -319,10 +338,14 @@ onMounted(() => {
     <div ref="rootEl" class="info">
         <div ref="stageEl" class="info-stage">
             <div class="info-head" aria-hidden="true" />
-            <div ref="textEl" class="info-text">
+            <div ref="textEl" class="info-text" :aria-hidden="rolling || undefined">
                 <p v-for="(paragraph, n) in paragraphs" :key="n">
                     <template v-for="(word, i) in paragraph" :key="i"><span class="word info-word">{{ word }}</span>{{ ' ' }}</template>
                 </p>
+            </div>
+            <!-- On the roller only the lines in sight can be read; screen readers get the whole text. -->
+            <div v-if="rolling" class="sr-only">
+                <p v-for="(paragraph, n) in paragraphs" :key="n">{{ paragraph.join(' ') }}</p>
             </div>
             <div class="info-foot" aria-hidden="true" />
         </div>

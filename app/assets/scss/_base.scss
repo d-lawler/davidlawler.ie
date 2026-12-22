@@ -34,10 +34,16 @@ html {
   color: #fff;
 }
 
-// Nothing draws a ring when it is focused, or flashes when it is tapped.
-*:focus,
-*:focus-visible {
+// Nothing draws a ring when it is clicked, or flashes when it is tapped.
+// Reached with the keyboard, a link or button is marked with a fine line in
+// the blue of selected text, at a fifth of its strength.
+*:focus {
   outline: none;
+}
+
+*:focus-visible {
+  outline: 1px solid rgba(#00f, 0.2);
+  outline-offset: 0.15em;
 }
 
 * {
