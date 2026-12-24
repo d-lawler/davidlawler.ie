@@ -8,17 +8,20 @@
     "build": "pnpm fonts && nuxt build",
     "generate": "pnpm fonts && nuxt generate",
     "preview": "nuxt preview",
+    "voice": "node --env-file=.env scripts/build-voice.mjs",
     "lint": "eslint .",
     "typecheck": "nuxt typecheck"
   },
   "dependencies": {
     "gsap": "^3.15.0",
     "nuxt": "^4.7.1",
+    "three": "^0.188.0",
     "vue": "^3.5.13",
     "vue-router": "^5.5.3"
   },
   "devDependencies": {
     "@nuxt/eslint": "^1.4.0",
+    "@types/three": "^0.188.0",
     "sass-embedded": "^1.99.0",
     "typescript": "^5.8.0",
     "vue-tsc": "^3.4.0"

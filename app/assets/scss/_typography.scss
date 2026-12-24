@@ -4,5 +4,9 @@
   font-family: $font-family-items;
   font-style: italic;
   font-weight: 300;
-  font-size: 0.85em;
+  // Items is drawn smaller than Neue Haas Display: at this size their small
+  // letters are the same height. The line height keeps it from pushing the
+  // lines around it apart.
+  font-size: 1.1em;
+  line-height: 0;
 }

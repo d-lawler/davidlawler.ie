@@ -43,16 +43,29 @@ pnpm lint
 pnpm typecheck
 ```
 
+## Visuals
+
+The `/visuals` page is an endless 3D grid of images and short video loops, drawn with [three.js](https://threejs.org). The grid (`app/lib/`) and the Scroll / Move footer come from the Studio Kandy site. The media in `public/visuals-media/` is made from larger sources kept outside the repo, in `visuals-assets/`, by `python3 scripts/build-visuals.py` (needs ImageMagick and ffmpeg), which also writes the list in `app/utils/visuals.ts`.
+
+## Listen
+
+On `/info`, Listen reads the text (`app/utils/story.ts`) out loud. It plays a recording from `app/assets/voice/` when there is one of the current text, and otherwise uses the visitor's own device. To make the recording, put `ELEVENLABS_API_KEY=...` in `.env` (never committed), then run `pnpm voice` to list the voices and `pnpm voice <voice id>` to record.
+
 ## Fonts
 
 The site is set in Neue Haas Display and Items, used under their own licences.
 They are not in this repo and not covered by its MIT licence.
 
 `pnpm build` and `pnpm generate` run `scripts/fetch-fonts.sh` first, which
-copies them in from a private repo when a `FONTS_TOKEN` is set (as it is on
+copies them in from a private repo when a `FONTS_TOKEN2` is set (as it is on
 the host). Without it the site builds with fallback fonts. To use your own,
 put `.woff2` files in `public/fonts/` with the names `app/assets/scss/_fonts.scss` expects.
 
+## To do
+
+- [ ] Test in Safari.
+- [ ] Test the Move switch on `/visuals` on a real phone.
+
 ## Licence
 
-Code is [MIT](LICENSE). The fonts and the written copy are not covered.
+Only the code is [MIT](LICENSE). The fonts, the written copy, the voice recording in `app/assets/voice/`, and all images and videos, including everything in `public/visuals-media/`, are not covered and may not be reused.

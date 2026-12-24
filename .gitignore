@@ -1,6 +1,9 @@
 # Licensed fonts (pulled at build time by scripts/fetch-fonts.sh)
 public/fonts/
 
+# Source media for /visuals (large; shrunk into public/visuals-media by scripts/build-visuals.py)
+visuals-assets
+
 # Nuxt
 .nuxt
 .output
@@ -14,9 +17,6 @@ node_modules
 
 # Env
 .env
-
-# Claude
-.claude
 
 # IDE
 .vscode

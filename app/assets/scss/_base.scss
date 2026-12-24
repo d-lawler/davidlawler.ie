@@ -16,8 +16,25 @@ html {
 }
 
 ::selection {
-  background-color: $color-text;
-  color: $color-bg;
+  background-color: rgb(0 0 255);
+  color: #fff;
+}
+
+// Reached with the keyboard, anything is marked with a square wash of
+// blue. It has to win over a button's own "no background".
+:focus-visible {
+  outline: none;
+  border-radius: 0;
+  background-color: $color-focus-fill !important;
+}
+
+// Nothing shows a scrollbar; what scrolls still scrolls.
+* {
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 a {
