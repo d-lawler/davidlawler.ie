@@ -18,9 +18,9 @@ const SHUTTER = 1 / 80
 export const PAPER = '#f5f5f5'
 const DARK = { value: 0 }
 /** The longest side of a still in the grid, in pixels. The full picture is only loaded when one is opened. */
-const EDGE = { mouse: 640, touch: 448 }
+const EDGE = { mouse: 800, touch: 448 }
 /** The ripple: how much bigger the tile in focus gets, and how many columns its pull reaches. */
-const RIPPLE = 0.62
+const RIPPLE = { mouse: 1.4, touch: 0.62 }
 const REACH = 1.05 * CELL
 
 export interface Tile {
@@ -28,12 +28,18 @@ export interface Tile {
   still: string
   /** A short silent loop, or nothing. */
   loop: string
+  /** Pictures to show in turn, a second each, in place of a loop. The first is `still`. */
+  frames?: string[]
   /** Width divided by height. */
   aspect: number
+  /** Tiles of the same project are kept far apart. */
+  project: string
 }
 
 interface Still {
   texture: CanvasTexture | null
+  /** All the pictures, for a tile that shows several in turn. */
+  frames: CanvasTexture[]
   asked: boolean
   /** Shared by every copy of the tile: 0 until the picture is in, then fades to 1. */
   shown: { value: number }
@@ -153,9 +159,9 @@ export class Ball {
   }
 
   private build() {
-    this.stills = this.tiles.map(() => ({ texture: null, asked: false, shown: { value: 0 } }))
+    this.stills = this.tiles.map(() => ({ texture: null, frames: [], asked: false, shown: { value: 0 } }))
     const plane = new PlaneGeometry(1, 1, 24, 6)
-    const slots = layoutGrid(this.tiles.map(tile => tile.aspect))
+    const slots = layoutGrid(this.tiles)
     this.items = slots.map((slot) => {
       const copies = slots.filter(other => other.tile === slot.tile)
       const material = new ShaderMaterial({
@@ -182,11 +188,24 @@ export class Ball {
     const still = this.stills[index]!
     if (still.asked) return
     still.asked = true
+    const { still: first, frames = [] } = this.tiles[index]!
+    const texture = await this.picture(first)
+    if (!texture) return
+    still.texture = texture
+    for (const item of this.items) if (item.tile === index) item.mesh.material.uniforms.uStill!.value = texture
+    // Someone who prefers less motion only gets the first.
+    if (frames.length < 2 || this.calm) return
+    const others = await Promise.all(frames.slice(1).map(src => this.picture(src)))
+    if (!this.stopped.signal.aborted) still.frames = [texture, ...others.filter(other => other !== null)]
+    else for (const other of others) other?.dispose()
+  }
+
+  private async picture(src: string) {
     const image = new Image()
-    image.src = this.tiles[index]!.still
+    image.src = src
     try { await image.decode() }
-    catch { return }
-    if (this.stopped.signal.aborted) return
+    catch { return null }
+    if (this.stopped.signal.aborted) return null
     const scale = Math.min(1, (this.touch ? EDGE.touch : EDGE.mouse) / Math.max(image.naturalWidth, image.naturalHeight))
     const canvas = document.createElement('canvas')
     canvas.width = Math.round(image.naturalWidth * scale)
@@ -194,9 +213,9 @@ export class Ball {
     canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height)
     const texture = new CanvasTexture(canvas)
     texture.colorSpace = NoColorSpace
+    texture.premultiplyAlpha = true // no dark fringe around cut-out pictures
     texture.anisotropy = 4
-    still.texture = texture
-    for (const item of this.items) if (item.tile === index) item.mesh.material.uniforms.uStill!.value = texture
+    return texture
   }
 
   // ── Input ────────────────────────────────────────────────────────────────
@@ -412,9 +431,10 @@ export class Ball {
   /** Eases a tile towards its size and place. Tiles further out answer later, so the change travels outwards. */
   private ripple(item: Item, dx: number, dy: number, dt: number) {
     const distance = Math.hypot(dx, dy)
-    const goal = 1 + RIPPLE * Math.exp(-((distance / REACH) ** 2))
+    const ripple = this.touch ? RIPPLE.touch : RIPPLE.mouse
+    const goal = 1 + ripple * Math.exp(-((distance / REACH) ** 2))
     // Make room for exactly as much as the tiles in between have grown. (tanh stands in for the bell curve's area.)
-    const push = distance > 1e-6 ? RIPPLE * BOX / CELL * REACH * 0.886 * Math.tanh(1.2 * distance / REACH) / distance : 0
+    const push = distance > 1e-6 ? ripple * BOX / CELL * REACH * 0.886 * Math.tanh(1.2 * distance / REACH) / distance : 0
     if (this.calm) { item.swell = goal; item.shift.set(dx * push, dy * push); return }
     const pace = 13 / (1 + 0.5 * Math.min(4, distance / CELL))
     // Small fixed steps keep the spring steady when a frame is late.
@@ -514,6 +534,8 @@ export class Ball {
     for (const still of this.stills) if (still.texture) still.shown.value = Math.min(1, still.shown.value + dt * 4)
     for (const [i, item] of this.items.entries()) {
       const u = item.mesh.material.uniforms
+      const { frames } = this.stills[item.tile]!
+      if (frames.length) u.uStill!.value = frames[Math.floor(this.clock + item.phase * frames.length) % frames.length]
       const texture: Texture | null = this.pool.texture(i)
       if (texture) u.uVideo!.value = texture
       else if (u.uVideo!.value !== this.blank) { u.uVideo!.value = this.blank; u.uVideoMix!.value = 0 }
@@ -591,7 +613,7 @@ export class Ball {
     cancelAnimationFrame(this.raf)
     this.stopped.abort()
     this.pool.destroy()
-    for (const still of this.stills) still.texture?.dispose()
+    for (const still of this.stills) for (const texture of new Set([still.texture, ...still.frames])) texture?.dispose()
     this.blank.dispose()
     for (const item of this.items) item.mesh.material.dispose()
     this.items[0]?.mesh.geometry.dispose()

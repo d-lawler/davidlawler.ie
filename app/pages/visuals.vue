@@ -1,16 +1,22 @@
 <script setup lang="ts">
 import { Ball, type Tile } from '~/lib/ball'
 import { startMotion, type Motion } from '~/lib/motion'
-import { visuals, type Visual } from '~/utils/visuals'
+import { visuals as live, type Visual } from '~/utils/visuals'
 
 useHead({
     title: 'David Lawler',
 })
 
+// While developing, the bar at the foot of the page chooses what is shown.
+const reviewing = import.meta.dev
+const visuals = reviewing && import.meta.client ? useVisualsReview().shown : live
+
 const tiles = visuals.map((visual): Tile => ({
     still: visual.src,
     loop: visual.video ?? '',
+    frames: visual.frames,
     aspect: visual.width / visual.height,
+    project: visual.project ?? visual.src,
 }))
 
 const canvasEl = ref<HTMLCanvasElement>()
@@ -152,6 +158,8 @@ onBeforeUnmount(() => {
                 @click="open(ball?.pickAt($event.clientX, $event.clientY) ?? null)"
             />
             <VisualViewer v-if="opened && settled" :visual="opened" :start-at="startAt" :size="size" @close="close" />
+            <!-- What was chosen is only known in the browser. -->
+            <ClientOnly v-if="reviewing"><LazyVisualsReview /></ClientOnly>
             <MoveSwitch v-show="!opened" v-model="mode" :message="message" />
         </template>
     </div>

@@ -31,9 +31,12 @@ in vec2 vUv;
 layout(location = 0) out vec4 outColour;
 ${COLOUR}
 void main() {
-  vec3 still = mix(vec3(uDark > 0.5 ? 0.012 : 0.86), toLinear(texture(uStill, vUv).rgb), uStillReady);
-  vec3 colour = mix(still, toLinear(texture(uVideo, vUv).rgb), uVideoMix);
-  outColour = vec4(colour, uAlpha);
+  // Pictures can have see-through parts, so everything is mixed with its alpha multiplied in.
+  vec4 picture = texture(uStill, vUv);
+  picture.rgb = toLinear(picture.rgb / max(picture.a, 0.001)) * picture.a;
+  vec4 colour = mix(vec4(vec3(uDark > 0.5 ? 0.012 : 0.86), 1.0), picture, uStillReady);
+  colour = mix(colour, vec4(toLinear(texture(uVideo, vUv).rgb), 1.0), uVideoMix);
+  outColour = vec4(colour.rgb / max(colour.a, 0.001), colour.a * uAlpha);
 }`
 
 export const screenVertex = /* glsl */`

@@ -16,6 +16,15 @@ if (!key) {
     process.exit(1)
 }
 
+// Names the voice gets wrong, and how to write them so it says them right. The
+// page keeps its own spelling. One word stands for one word, so that the times
+// still belong to the words on the page.
+const SAID = {
+    'O\'Tuama': 'O-Too-ma',
+    'Noe': 'No',
+}
+const said = word => Object.entries(SAID).reduce((all, [name, sound]) => all.replace(new RegExp(`\\b${name}\\b`), sound), word)
+
 async function ask(path, body) {
     const response = await fetch(API + path, {
         method: body ? 'POST' : 'GET',
@@ -38,7 +47,8 @@ if (!voice) {
     process.exit()
 }
 
-const text = story.join('\n\n')
+const written = story.join('\n\n').split(/\s+/)
+const text = story.map(paragraph => paragraph.split(/\s+/).map(said).join(' ')).join('\n\n')
 console.log(`Recording ${text.length} characters`)
 const { audio_base64, alignment } = await ask(`/v1/text-to-speech/${encodeURIComponent(voice)}/with-timestamps?output_format=mp3_44100_64`, {
     text,
@@ -71,5 +81,5 @@ if (words.join(' ') !== text.split(/\s+/).join(' ')) {
 const folder = new URL('../app/assets/voice/', import.meta.url)
 await mkdir(folder, { recursive: true })
 await writeFile(new URL('info.mp3', folder), Buffer.from(audio_base64, 'base64'))
-await writeFile(new URL('info.json', folder), JSON.stringify({ words, times }) + '\n')
+await writeFile(new URL('info.json', folder), JSON.stringify({ words: written, times }) + '\n')
 console.log(`Saved ${words.length} words, ${Math.round(times.at(-1)[1])} seconds`)

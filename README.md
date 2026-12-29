@@ -45,7 +45,7 @@ pnpm typecheck
 
 ## Visuals
 
-The `/visuals` page is an endless 3D grid of images and short video loops, drawn with [three.js](https://threejs.org). The grid (`app/lib/`) and the Scroll / Move footer come from the Studio Kandy site. The media in `public/visuals-media/` is made from larger sources kept outside the repo, in `visuals-assets/`, by `python3 scripts/build-visuals.py` (needs ImageMagick and ffmpeg), which also writes the list in `app/utils/visuals.ts`.
+The `/visuals` page is an endless 3D grid of images and short video loops, drawn with [three.js](https://threejs.org). The grid (`app/lib/`) and the Scroll / Move footer come from the Studio Kandy site. It shows the set of media called `main`. Other sets can be tried out under `pnpm dev`, where a bar on the page switches between them and picks single files; they stay on the computer they were made on, and the bar is not on the built site. The media in `public/visuals-media/<set>/` is made from larger sources kept outside the repo, in `visuals-assets/<set>/`, by `python3 scripts/build-visuals.py <set>` (needs ImageMagick and ffmpeg), which also writes the list in `app/data/visuals-<set>.ts`.
 
 ## Listen
 

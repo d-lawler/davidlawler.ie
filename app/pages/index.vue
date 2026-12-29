@@ -8,12 +8,12 @@ useHead({
     title: 'David Lawler',
 })
 
-const bio = 'Creative Technologist, working with international clients across the cultural sector, on Identity and Digital Experience. Currently freelance Associate Creative Director at Google Brand Studio, EMEA. Always at {rad}. {work}, {code}, {bored}, {email}.'
+const bio = 'Creative Technologist, working with international clients across the cultural sector, on Identity and Digital Experience. Currently freelance Associate Creative Director at Google Brand Studio, EMEA. Always at {rad}. More:\u00A0{images}, {words}, {code}, {email}'
 
 const emailCopied = ref(false)
-// The full stop after the email link would jump as "email me" gives way to
+// The full stop after the email link would jump as "email" gives way to
 // "email copied", which is wider. It goes before they change, and comes back
-// once "email me" has.
+// once "email" has.
 const stopHidden = ref(false)
 const STOP_FADE = 150
 
@@ -151,10 +151,10 @@ function revealBio() {
     if (leaving) return
     show(tokenize(bio, {
         rad: { text: 'Research and Destroy', href: 'https://r-a-d.website' },
-        work: { text: 'See visuals', href: '/visuals' },
-        code: { text: 'see code', href: 'https://github.com/d-lawler' },
-        bored: { text: 'be bored', href: '/info' },
-        email: { text: 'email me' },
+        images: { text: 'images', href: '/visuals' },
+        words: { text: 'words', href: '/info' },
+        code: { text: 'code', href: 'https://github.com/d-lawler' },
+        email: { text: 'email' },
     }))
 }
 
@@ -228,8 +228,8 @@ onMounted(() => {
                 :class="{ fresh: word.fresh }"
                 :data-id="word.id"
             >
-                <template v-if="word.kind === 'link'"><NuxtLink :to="word.href" :target="word.href?.startsWith('http') ? '_blank' : undefined">{{ word.text }}</NuxtLink>{{ word.suffix }}</template>
-                <template v-else-if="word.kind === 'email'"><Transition name="fade" type="transition" mode="out-in" @after-enter="stopHidden = emailCopied">
+                <template v-if="word.kind === 'link'">{{ word.prefix }}<NuxtLink :to="word.href" :target="word.href?.startsWith('http') ? '_blank' : undefined">{{ word.text }}</NuxtLink>{{ word.suffix }}</template>
+                <template v-else-if="word.kind === 'email'">{{ word.prefix }}<Transition name="fade" type="transition" mode="out-in" @after-enter="stopHidden = emailCopied">
                     <a v-if="!emailCopied" key="email" class="shimmer" :href="`mailto:${email}`" @click.prevent="copyEmail">{{ word.text }}</a>
                     <span v-else key="copied" class="items-italic">email copied</span>
                 </Transition><span class="email-stop" :class="{ gone: stopHidden }" :style="{ transitionDuration: `${STOP_FADE}ms` }">{{ word.suffix }}</span></template>

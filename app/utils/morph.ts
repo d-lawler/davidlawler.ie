@@ -14,6 +14,9 @@ export interface Token {
     // Text glued to the end of a link token (e.g. a full stop), so it
     // stays on the same line as the link.
     suffix?: string
+    // Text glued to the start of a link token by a no-break space, so the
+    // two never part at the end of a line.
+    prefix?: string
 }
 
 export interface KeyedToken extends Token {
@@ -39,14 +42,15 @@ export function tokenize(source: string, links: Record<string, Link> = {}): Toke
     for (const part of source.split(/(\{\w+\})/)) {
         const link = /^\{(\w+)\}$/.test(part) ? links[part.slice(1, -1)] : undefined
         if (link) {
+            const prefix = tokens.at(-1)?.text.endsWith('\u00A0') ? tokens.pop()!.text : undefined
             tokens.push(link.href
-                ? { kind: 'link', text: link.text, href: link.href, space: false }
-                : { kind: 'email', text: link.text, space: false })
+                ? { kind: 'link', text: link.text, href: link.href, prefix, space: false }
+                : { kind: 'email', text: link.text, prefix, space: false })
             continue
         }
-        for (const chunk of part.split(/(\s+)/)) {
+        for (const chunk of part.split(/( +)/)) {
             if (!chunk) continue
-            if (/^\s+$/.test(chunk)) {
+            if (/^ +$/.test(chunk)) {
                 const last = tokens[tokens.length - 1]
                 if (last) last.space = true
             } else {
@@ -63,7 +67,7 @@ export function tokenize(source: string, links: Record<string, Link> = {}): Toke
 }
 
 function same(a: Token, b: Token) {
-    return a.kind === b.kind && a.text === b.text && a.href === b.href && a.suffix === b.suffix
+    return a.kind === b.kind && a.text === b.text && a.href === b.href && a.suffix === b.suffix && a.prefix === b.prefix
 }
 
 // Longest-common-subsequence match: tokens in `next` that line up with
