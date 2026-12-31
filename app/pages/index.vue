@@ -4,7 +4,7 @@ import { Flip } from 'gsap/Flip'
 import { entrances, exits, letterEntrances, pick, wholeWordEntrances, type Entrance } from '~/utils/entrances'
 import { morph, tokenize, type KeyedToken, type Token } from '~/utils/morph'
 
-const bio = 'Designer + Creative technologist, working with international clients across the cultural sector, on Identity and Digital Experience. Currently freelance Associate Creative Director at Google Brand Studio, EMEA. Always at {rad}. More:\u00A0{images}, {words}, {code}, {email}'
+const bio = 'Designer + Creative Technologist, working with international clients across the cultural sector, on Identity and Digital Experience. Currently freelance Associate Creative Director at Google Brand Studio, EMEA. Always at {rad}. More:\u00A0{images}, {words}, {code}, {email}'
 
 const emailCopied = ref(false)
 const email = 'david@davidlawler.ie'

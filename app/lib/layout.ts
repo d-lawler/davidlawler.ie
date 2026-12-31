@@ -75,7 +75,7 @@ export function layoutGrid(pieces: { aspect: number, project: string }[]): { slo
   if (!count) return { slots: [], period: { x: CELL * COLUMNS, y: CELL * ROWS } }
   const { columns, rows } = shape(count)
   const places = rows * columns
-  const random = shuffler(29)
+  const random = shuffler(21)
   const shuffle = (list: number[]) => {
     for (let i = list.length - 1; i > 0; i--) {
       const j = random(i + 1)

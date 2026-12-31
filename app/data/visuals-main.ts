@@ -221,7 +221,6 @@ export const visuals: Visual[] = [
     { src: '/visuals-media/main/088-image.webp', width: 462, height: 1000, project: 'wonders' },
     { src: '/visuals-media/main/089-image-3640.webp', width: 1000, height: 615, project: 'wonders' },
     { src: '/visuals-media/main/090-story-temp-brick-background.webp', width: 718, height: 1000, project: 'birdonthewire' },
-    { src: '/visuals-media/main/091-story-temp-brick.webp', width: 718, height: 1000, project: 'birdonthewire' },
     { src: '/visuals-media/main/092-story-temp-plain.webp', width: 718, height: 1000, project: 'birdonthewire' },
     { src: '/visuals-media/main/093-image-2.webp', width: 926, height: 1000, project: 'wonders' },
     { src: '/visuals-media/main/094-03-1.webp', width: 862, height: 1000, project: 'cartographic' },
