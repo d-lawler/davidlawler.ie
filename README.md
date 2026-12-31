@@ -14,8 +14,8 @@ Most text transitions fade one block out and the next one in. This one treats
 the copy as a sequence of words and works out what actually changed.
 
 1. **Tokenise.** [`app/utils/morph.ts`](app/utils/morph.ts) splits each version
-   of the copy into word tokens. Links are tokens too (`{images}`, `{code}` and `{email}`
-   placeholders in the source string), so they travel with the text.
+   of the copy into word tokens. Links are tokens too (placeholders such as `{images}`
+   and `{email}` in the source string), so they travel with the text.
 2. **Diff.** `morph()` runs a longest-common-subsequence match between the
    current words and the next ones. Words found in both keep their id, so Vue
    keeps the same DOM node; everything else is marked `fresh` with a new id.
@@ -37,7 +37,7 @@ With `prefers-reduced-motion`, the text swaps without animation.
 
 ## Running it
 
-Needs Node 22 and pnpm.
+Needs Node 22.18 or newer, and pnpm.
 
 ```sh
 pnpm install
@@ -50,7 +50,7 @@ pnpm test
 
 ## Visuals
 
-`/visuals` draws images and short video loops on the inside of a ball, with three.js. The code is in `app/lib/`, and was first written for the Studio Kandy site: `layout.ts` decides which piece goes where, `ball.ts` draws and moves the grid, `videoPool.ts` shares a few video players between the pieces in view, and `motion.ts` reads a phone's motion sensors.
+`/visuals` draws images and short video loops on the inside of a ball, with three.js. The code is in `app/lib/`: `layout.ts` decides which piece goes where, `ball.ts` draws and moves the grid, `videoPool.ts` shares a few video players between the pieces in view, and `motion.ts` reads a phone's motion sensors.
 
 The media in `public/visuals-media/main/` is made from larger sources kept outside the repo, in `visuals-assets/main/`, by `python3 scripts/build-visuals.py` (needs ImageMagick and ffmpeg), which also writes the list in `app/data/visuals-main.ts`.
 
@@ -67,11 +67,6 @@ They are not in this repo and not covered by its MIT licence.
 copies them in from a private repo when a `FONTS_TOKEN2` is set (as it is on
 the host). Without it the site builds with fallback fonts. To use your own,
 put `.woff2` files in `public/fonts/` with the names `app/assets/scss/_fonts.scss` expects.
-
-## To do
-
-- [ ] Test in Safari.
-- [ ] Test the Move switch on `/visuals` on a real phone.
 
 ## Licence
 
