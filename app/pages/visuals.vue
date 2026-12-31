@@ -1,15 +1,7 @@
 <script setup lang="ts">
 import { Ball, type Tile } from '~/lib/ball'
 import { startMotion, type Motion } from '~/lib/motion'
-import { visuals as live, type Visual } from '~/utils/visuals'
-
-useHead({
-    title: 'David Lawler',
-})
-
-// While developing, the bar at the foot of the page chooses what is shown.
-const reviewing = import.meta.dev
-const visuals = reviewing && import.meta.client ? useVisualsReview().shown : live
+import { visuals } from '~/data/visuals-main'
 
 const tiles = visuals.map((visual): Tile => ({
     still: visual.src,
@@ -21,64 +13,13 @@ const tiles = visuals.map((visual): Tile => ({
 
 const canvasEl = ref<HTMLCanvasElement>()
 const ball = shallowRef<Ball>()
-// The visual that is open, where its loop had got to, and whether its tile
-// has finished growing into place.
-const opened = shallowRef<Visual>()
-const startAt = ref(0)
-const settled = ref(false)
 // No WebGL: the visuals are a plain page instead.
 const failed = ref(false)
 const mode = ref<'scroll' | 'move'>('scroll')
 const message = ref('')
 
-// Small pictures are not blown up further than this.
-const ENLARGE = 1.6
-
-// How big a visual is once open, in px. It keeps clear of the header above
-// and the playback line below.
-function openSize(visual: Visual) {
-    const styles = getComputedStyle(document.documentElement)
-    const line = parseFloat(styles.fontSize) * (innerWidth <= 768 ? 1.4 : 1.12)
-    const clear = line + 38
-    const side = innerWidth <= 768 ? 10 : 20
-    const scale = Math.min((innerWidth - side * 2) / visual.width, (innerHeight - clear * 2) / visual.height, ENLARGE)
-    return { width: visual.width * scale, height: visual.height * scale }
-}
-const size = ref({ width: 0, height: 0 })
-function measure() {
-    if (opened.value) size.value = openSize(opened.value)
-}
-
-// Whether a piece opens, by a click, a tap or Enter. Off while the images are
-// being worked on.
-const CAN_OPEN: boolean = false
-
-let current = -1
-// Opened with the keyboard, which is then handed back to the grid on closing.
-let byKey = false
-function open(index: number | null, key = false) {
-    if (!CAN_OPEN || index === null || !ball.value) return
-    current = index
-    byKey = key
-    opened.value = visuals[ball.value.tileOf(index)]
-    settled.value = false
-    measure()
-    ball.value.open(index)
-}
-
-function close() {
-    if (!opened.value) return
-    opened.value = undefined
-    settled.value = false
-    ball.value?.close()
-    if (byKey) canvasEl.value?.focus({ preventScroll: true })
-}
-
 function onKey(event: KeyboardEvent) {
     if (event.metaKey || event.ctrlKey || event.altKey) return
-    if (event.key === 'Escape') return close()
-    if (opened.value) return
-    if (event.key === 'Enter' && event.target === canvasEl.value) return open(ball.value?.middle ?? null, true)
     const move = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key]
     if (!move) return
     event.preventDefault()
@@ -87,6 +28,7 @@ function onKey(event: KeyboardEvent) {
 
 // Scroll moves the grid by hand; Move turns it with the phone.
 let motion: Motion | undefined
+const handsFree = useHandsFree()
 let attempt = 0
 let messageTimer: ReturnType<typeof setTimeout> | undefined
 function stopMotion() {
@@ -94,6 +36,7 @@ function stopMotion() {
     clearTimeout(messageTimer)
     motion?.stop()
     motion = undefined
+    handsFree.value = false
 }
 watch(mode, async (next) => {
     stopMotion()
@@ -103,7 +46,10 @@ watch(mode, async (next) => {
     message.value = ''
     try {
         const started = await startMotion((...reading) => ball.value?.setDevice(...reading))
-        if (mine === attempt) motion = started
+        if (mine === attempt) {
+            motion = started
+            handsFree.value = true
+        }
         else started.stop()
     }
     catch (error) {
@@ -114,16 +60,12 @@ watch(mode, async (next) => {
     }
 }, { flush: 'sync' }) // sync keeps the permission request inside the tap
 
+// Nobody sees the grid behind the fire.
+watch(useIdle(), idle => ball.value?.rest(idle))
+
 onMounted(() => {
     try {
-        ball.value = new Ball(canvasEl.value!, tiles, {
-            onOpened: () => {
-                if (!opened.value) return
-                startAt.value = ball.value!.timeOf(current)
-                settled.value = true
-            },
-            heightOf: tile => openSize(visuals[tile]!).height,
-        })
+        ball.value = new Ball(canvasEl.value!, tiles)
     }
     catch (error) {
         console.error(error)
@@ -131,12 +73,10 @@ onMounted(() => {
         return
     }
     window.addEventListener('keydown', onKey)
-    window.addEventListener('resize', measure)
 })
 
 onBeforeUnmount(() => {
     window.removeEventListener('keydown', onKey)
-    window.removeEventListener('resize', measure)
     stopMotion()
     ball.value?.destroy()
 })
@@ -154,13 +94,9 @@ onBeforeUnmount(() => {
                 ref="canvasEl"
                 tabindex="0"
                 role="application"
-                :aria-label="`A grid of work. The arrow keys move around it${CAN_OPEN ? ', and Enter opens the piece in the middle' : ''}.`"
-                @click="open(ball?.pickAt($event.clientX, $event.clientY) ?? null)"
+                aria-label="A grid of work. The arrow keys move around it."
             />
-            <VisualViewer v-if="opened && settled" :visual="opened" :start-at="startAt" :size="size" @close="close" />
-            <!-- What was chosen is only known in the browser. -->
-            <ClientOnly v-if="reviewing"><LazyVisualsReview /></ClientOnly>
-            <MoveSwitch v-show="!opened" v-model="mode" :message="message" />
+            <MoveSwitch v-model="mode" :message="message" />
         </template>
     </div>
 </template>

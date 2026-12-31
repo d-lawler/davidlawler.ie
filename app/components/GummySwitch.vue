@@ -1,6 +1,5 @@
 <script setup lang="ts">
-// The switch from the Studio Kandy site: two words, and a flat black knob that
-// slides under the one that is on.
+// Two words, and a flat black knob that slides under the one that is on.
 const on = defineModel<boolean>({ required: true })
 defineProps<{ left: string, right: string, label: string }>()
 </script>
@@ -24,7 +23,7 @@ button {
     padding: 4px;
     border: 0;
     border-radius: 24px;
-    background: rgb(120 120 120 / 0.24);
+    background: $color-glass;
     color: $color-text;
     pointer-events: auto;
     backdrop-filter: blur(14px) saturate(1.6);
@@ -41,7 +40,7 @@ button {
     // The focus mark is square: it goes around the switch, not along it.
     &:focus-visible {
         border-radius: 24px;
-        background: rgb(120 120 120 / 0.24) !important;
+        background: $color-glass !important;
 
         &::before {
             background: $color-focus-fill;

@@ -27,9 +27,6 @@ function fit(aspect: number) {
   return { w: h * aspect * BOX, h: h * BOX }
 }
 
-/** How far you travel before the grid repeats. Always wider than the view, so the join is never seen. */
-export const PERIOD = { x: CELL * COLUMNS, y: CELL * ROWS }
-
 /** The shortest way round to a distance on a repeating line. */
 export function wrap(distance: number, period: number) {
   return distance - Math.round(distance / period) * period
@@ -58,7 +55,9 @@ const NONE = -1
 /** How much more it matters to keep a project apart than to mix the shapes. */
 const APART = 40
 /** How far, in places, a piece minds the shapes around it. */
-const SHAPES_NEAR = 3
+const SHAPES_NEAR = 2
+/** How much more it minds the ones straight across and straight down, where a run of one shape shows most. */
+const IN_LINE = 3
 
 /**
  * Deals the pieces out at random, then swaps pairs for as long as that does two things, over the
@@ -67,15 +66,16 @@ const SHAPES_NEAR = 3
  *
  * Every piece has one place, and the few places over stay empty. Only a set too small to fill the
  * smallest grid is used more than once.
+ *
+ * `period` is how far you travel before the grid repeats: always wider than the view, so the join
+ * is never seen.
  */
-export function layoutGrid(pieces: { aspect: number, project: string }[]): Slot[] {
+export function layoutGrid(pieces: { aspect: number, project: string }[]): { slots: Slot[], period: { x: number, y: number } } {
   const count = pieces.length
-  if (!count) return []
+  if (!count) return { slots: [], period: { x: CELL * COLUMNS, y: CELL * ROWS } }
   const { columns, rows } = shape(count)
-  PERIOD.x = CELL * columns
-  PERIOD.y = CELL * rows
   const places = rows * columns
-  const random = shuffler(27)
+  const random = shuffler(29)
   const shuffle = (list: number[]) => {
     for (let i = list.length - 1; i > 0; i--) {
       const j = random(i + 1)
@@ -107,48 +107,55 @@ export function layoutGrid(pieces: { aspect: number, project: string }[]): Slot[
     const down = Math.abs(wrap(Math.floor(i / columns), rows))
     const square = across * across + down * down
     apart[i] = APART / square ** 2
-    mixed[i] = Math.max(across, down) <= SHAPES_NEAR ? 1 / square : 0
+    mixed[i] = Math.max(across, down) <= SHAPES_NEAR ? (across && down ? 1 : IN_LINE) / square : 0
   }
-  /** What changes if the pieces at two places trade them: less than nothing is better. */
-  const change = (a: number, b: number) => {
-    const aColumn = a % columns
-    const aRow = (a - aColumn) / columns
-    const bColumn = b % columns
-    const bRow = (b - bColumn) / columns
-    const turned = shapes[b]! - shapes[a]!
+  const apartBy = (a: number, b: number) =>
+    Math.abs(Math.floor(a / columns) - Math.floor(b / columns)) * columns + Math.abs(a % columns - b % columns)
+  // The places close enough to each place to mind its shape, and the places each project is in.
+  const near = Array.from({ length: places }, (_, a) => Array.from({ length: places }, (_, b) => b).filter(b => mixed[apartBy(a, b)]))
+  const homes = pieces.map((_, project) => Array.from(owners.keys()).filter(i => owners[i] === project))
+
+  /** How much of one shape there is around a place, leaving out another. */
+  const around = (place: number, except: number) => {
     let sum = 0
-    for (let i = 0, row = 0; row < rows; row++) {
-      const toA = Math.abs(row - aRow) * columns
-      const toB = Math.abs(row - bRow) * columns
-      for (let column = 0; column < columns; column++, i++) {
-        if (i === a || i === b) continue
-        const nearA = toA + Math.abs(column - aColumn)
-        const nearB = toB + Math.abs(column - bColumn)
-        sum += turned * shapes[i]! * (mixed[nearA]! - mixed[nearB]!)
-        const owner = owners[i]!
-        if (owner === NONE) continue
-        // Copies of one piece mind each other even more than pieces of one project.
-        if (owner === owners[a]) sum += (tiles[i] === tiles[a] ? 3 : 1) * (apart[nearB]! - apart[nearA]!)
-        if (owner === owners[b]) sum += (tiles[i] === tiles[b] ? 3 : 1) * (apart[nearA]! - apart[nearB]!)
-      }
+    for (const i of near[place]!) if (i !== except) sum += shapes[i]! * mixed[apartBy(place, i)]!
+    return sum
+  }
+  /** How much closer the piece at a place gets to the rest of its project by moving to another. */
+  const closer = (from: number, to: number) => {
+    let sum = 0
+    if (owners[from] === NONE) return sum
+    for (const i of homes[owners[from]!]!) {
+      // Copies of one piece mind each other even more than pieces of one project.
+      if (i !== from && i !== to) sum += (tiles[i] === tiles[from] ? 3 : 1) * (apart[apartBy(i, to)]! - apart[apartBy(i, from)]!)
     }
     return sum
   }
+  /** What changes if the pieces at two places trade them: less than nothing is better. */
+  const change = (a: number, b: number) =>
+    (shapes[b]! - shapes[a]!) * (around(a, b) - around(b, a)) + closer(a, b) + closer(b, a)
   const trade = (list: Float64Array | Int32Array, a: number, b: number) => {
     const held = list[a]!
     list[a] = list[b]!
     list[b] = held
   }
-  for (let turn = 0; turn < 60000; turn++) {
+  for (let turn = 0; turn < 120000; turn++) {
     const a = random(places)
     const b = random(places)
     if (tiles[a] === tiles[b] || change(a, b) >= 0) continue
+    if (owners[a] !== owners[b]) {
+      for (const [from, to] of [[a, b], [b, a]] as const) {
+        const home = homes[owners[from]!]
+        if (home) home[home.indexOf(from)] = to
+      }
+    }
     trade(tiles, a, b)
     trade(owners, a, b)
     trade(shapes, a, b)
   }
 
-  return Array.from(tiles).flatMap((tile, i) => tile === NONE ? [] : [{
+  const slots = Array.from(tiles).flatMap((tile, i) => tile === NONE ? [] : [{
     tile, x: (i % columns) * CELL, y: -Math.floor(i / columns) * CELL, ...fit(pieces[tile]!.aspect),
   }])
+  return { slots, period: { x: CELL * columns, y: CELL * rows } }
 }

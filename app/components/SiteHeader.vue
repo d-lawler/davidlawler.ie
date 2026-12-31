@@ -6,6 +6,7 @@ import gsap from 'gsap'
 // settles on "David Lawler", which is handed to this header and shrinks to
 // "DL"; going home it grows back and is handed over again.
 const { name, growing } = useSiteHeader()
+const idle = useIdle()
 const route = useRoute()
 const nameEl = ref<HTMLElement>()
 
@@ -94,7 +95,7 @@ watch(() => route.path, (to, from) => {
 
 <template>
     <header class="site-header">
-        <p ref="nameEl" class="site-header-name" :class="name" :aria-hidden="name === 'hidden'">
+        <p ref="nameEl" class="site-header-name" :class="[name, { idle }]" :aria-hidden="name === 'hidden'">
             <NuxtLink to="/" class="site-header-home">
                 <span aria-hidden="true"><span v-for="(letter, i) in letters" :key="i" class="char" :class="{ extra: letter.extra }">{{ letter.char }}</span></span>
                 <span class="sr-only">David Lawler</span>
@@ -135,6 +136,13 @@ watch(() => route.path, (to, from) => {
 
     &.hidden {
         visibility: hidden;
+    }
+
+    // Over the flames the home page has a header too, once they have covered
+    // the page's own text.
+    &.hidden.idle {
+        visibility: visible;
+        transition: visibility 0s 0.6s;
     }
 
     &.short .extra {

@@ -22,6 +22,7 @@ if (!key) {
 const SAID = {
     'O\'Tuama': 'O-Too-ma',
     'Noe': 'No',
+    'ThreeX3': 'three-by-three',
 }
 const said = word => Object.entries(SAID).reduce((all, [name, sound]) => all.replace(new RegExp(`\\b${name}\\b`), sound), word)
 

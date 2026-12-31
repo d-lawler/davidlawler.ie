@@ -7,16 +7,15 @@ vec3 toScreen(vec3 c) { return pow(max(c, 0.0), vec3(1.0 / 2.2)); }
 export const tileVertex = /* glsl */`
 uniform vec2 uSize;
 uniform float uRadius;
-uniform float uBend;
 out vec2 vUv;
 void main() {
   vUv = uv;
   vec2 p = position.xy * uSize;
   float d = length(p);
   float a = d / uRadius;
-  // Wrap the tile onto the inside of the ball. It flattens as it opens.
+  // Wrap the tile onto the inside of the ball.
   vec3 bent = vec3(d > 0.0001 ? p * (sin(a) * uRadius / d) : p, uRadius * (1.0 - cos(a)));
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(mix(vec3(p, 0.0), bent, uBend), 1.0);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(bent, 1.0);
 }`
 
 export const tileFragment = /* glsl */`
@@ -25,8 +24,6 @@ uniform sampler2D uStill;
 uniform sampler2D uVideo;
 uniform float uStillReady;
 uniform float uVideoMix;
-uniform float uAlpha;
-uniform float uDark;
 in vec2 vUv;
 layout(location = 0) out vec4 outColour;
 ${COLOUR}
@@ -34,9 +31,9 @@ void main() {
   // Pictures can have see-through parts, so everything is mixed with its alpha multiplied in.
   vec4 picture = texture(uStill, vUv);
   picture.rgb = toLinear(picture.rgb / max(picture.a, 0.001)) * picture.a;
-  vec4 colour = mix(vec4(vec3(uDark > 0.5 ? 0.012 : 0.86), 1.0), picture, uStillReady);
+  vec4 colour = mix(vec4(vec3(0.86), 1.0), picture, uStillReady);
   colour = mix(colour, vec4(toLinear(texture(uVideo, vUv).rgb), 1.0), uVideoMix);
-  outColour = vec4(colour.rgb / max(colour.a, 0.001), colour.a * uAlpha);
+  outColour = vec4(colour.rgb / max(colour.a, 0.001), colour.a);
 }`
 
 export const screenVertex = /* glsl */`
@@ -66,7 +63,6 @@ uniform vec2 uPixel;
 uniform float uDry;
 uniform float uSoak;
 uniform float uGain;
-uniform float uDark;
 in vec2 vUv;
 out vec4 outColour;
 ${REPROJECT}
@@ -83,8 +79,8 @@ void main() {
     vec3 ink = vec3(0.0);
     for (int i = 0; i < 8; i++) {
       vec4 s = texture(uScene, vUv + stride * (float(i) + jitter));
-      // On white paper, ink is what a tile takes away. On black, it is the tile's own color.
-      ink += uDark > 0.5 ? s.rgb : clamp(vec3(s.a) - s.rgb, 0.0, 1.0);
+      // Ink is what a tile takes away from the white of the paper.
+      ink += clamp(vec3(s.a) - s.rgb, 0.0, 1.0);
     }
     wet = max(wet, ink / 8.0 * uGain);
   }
@@ -96,8 +92,6 @@ precision highp float;
 uniform sampler2D uScene;
 uniform sampler2D uInk;
 uniform vec3 uPaper;
-uniform float uInkMix;
-uniform float uDark;
 in vec2 vUv;
 out vec4 outColour;
 ${COLOUR}
@@ -114,7 +108,7 @@ void main() {
     colour /= 10.0;
   }
   // Ink only shows on the paper between tiles, so the films themselves stay clean.
-  vec3 ink = texture(uInk, vUv).rgb * uInkMix;
-  vec3 paper = toLinear(uPaper) * (uDark > 0.5 ? vec3(1.0) : 1.0 - ink) + (uDark > 0.5 ? ink * 0.3 : vec3(0.0));
+  vec3 ink = texture(uInk, vUv).rgb;
+  vec3 paper = toLinear(uPaper) * (1.0 - ink);
   outColour = vec4(toScreen(colour.rgb + paper * (1.0 - clamp(colour.a, 0.0, 1.0))), 1.0);
 }`

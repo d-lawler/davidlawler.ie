@@ -10,7 +10,8 @@
     "preview": "nuxt preview",
     "voice": "node --env-file=.env scripts/build-voice.mjs",
     "lint": "eslint .",
-    "typecheck": "nuxt typecheck"
+    "typecheck": "nuxt typecheck",
+    "test": "node --test"
   },
   "dependencies": {
     "gsap": "^3.15.0",

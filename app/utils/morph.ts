@@ -23,8 +23,6 @@ export interface KeyedToken extends Token {
     id: number
     // True when the token is new in this version and should animate in.
     fresh: boolean
-    // Position among the fresh tokens, for staggering.
-    order: number
 }
 
 let nextId = 0
@@ -99,10 +97,8 @@ export function morph(prev: KeyedToken[], next: Token[]): KeyedToken[] {
         }
     }
 
-    let order = 0
     return next.map((token, k) => {
         const id = matched[k]
-        if (id !== undefined) return { ...token, id, fresh: false, order: 0 }
-        return { ...token, id: nextId++, fresh: true, order: order++ }
+        return id === undefined ? { ...token, id: nextId++, fresh: true } : { ...token, id, fresh: false }
     })
 }

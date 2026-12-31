@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The footer from the Studio Kandy site: on a phone, choose between moving
+// The foot of /visuals: on a phone, choose between moving
 // the grid by hand and turning it with the phone. Computers do not show it.
 const model = defineModel<'scroll' | 'move'>({ required: true })
 defineProps<{ message: string }>()

@@ -46,6 +46,9 @@ export const exitsInPlace: (() => gsap.TweenVars)[] = [
     () => ({ x: random(-40, 40), opacity: 0, filter: 'blur(12px)' }),
 ]
 
+// The ones that do not drop a word onto the line below it.
+export const exitsUp = exitsInPlace.filter(exit => !(Number(exit().yPercent) > 0))
+
 // A word lifted out of the text first (the home page's departing words are
 // clones) can also spread its letters as it goes.
 export const exits: (() => gsap.TweenVars)[] = [

@@ -150,8 +150,7 @@ export function narrate({ sentences, onWord, onSentenceEnd, onEnd, onFail }: Nar
 // A recording of the text, as made by scripts/build-voice.mjs.
 export interface Recording {
     src: string
-    // Every word of it, and when each one starts and ends, in seconds.
-    words: string[]
+    // When each word of it starts and ends, in seconds.
     times: [number, number][]
 }
 

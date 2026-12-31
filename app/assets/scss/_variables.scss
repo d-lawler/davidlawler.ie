@@ -1,14 +1,13 @@
 // Spacing
 $grid-gutter: 20px;
-$grid-margin: 20px;
 
 // Colors
 $color-bg: #f5f5f5;
 $color-text: #222;
 $color-focus-line: rgb(0 0 255 / 0.25);
 $color-focus-fill: rgb(0 0 255 / 0.1);
+$color-glass: rgb(120 120 120 / 0.24); // the switches, and what is drawn like them
 
 // Typography
 $font-family: 'Neue Haas Display', sans-serif;
 $font-family-items: 'Items', sans-serif;
-$font-family-mono: 'Items Mono', monospace;

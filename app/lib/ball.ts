@@ -1,23 +1,20 @@
-// The grid from the Studio Kandy site, on this site's paper.
+// An endless grid of pictures and videos, wrapped onto the inside of a ball.
 import {
   CanvasTexture, Color, DataTexture, GLSL3, Group, HalfFloatType, LinearFilter, Matrix3, Matrix4, Mesh, NoBlending,
   NoColorSpace, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Quaternion, Scene, ShaderMaterial,
   Vector2, Vector3, WebGLRenderer, WebGLRenderTarget, type Texture,
 } from 'three'
 import { finalFragment, inkFragment, screenVertex, tileFragment, tileVertex } from './shaders'
-import { BOX, CELL, layoutGrid, PERIOD, wrap, type Slot } from './layout'
+import { BOX, CELL, layoutGrid, wrap, type Slot } from './layout'
 import { VideoPool } from './videoPool'
 
 const DEG = Math.PI / 180
 const RADIUS = 10
-/** How far in front of the viewer an opened tile sits. */
-const OPEN_DISTANCE = 5
 /** How long the virtual shutter stays open, in seconds. Longer means more blur. */
 const SHUTTER = 1 / 80
 /** The page's own background, so the canvas has no edge. */
-export const PAPER = '#f5f5f5'
-const DARK = { value: 0 }
-/** The longest side of a still in the grid, in pixels. The full picture is only loaded when one is opened. */
+const PAPER = '#f5f5f5'
+/** The longest side of a still in the grid, in pixels. */
 const EDGE = { mouse: 800, touch: 448 }
 /** The ripple: how much bigger the tile in focus gets, and how many columns its pull reaches. */
 const RIPPLE = { mouse: 1.4, touch: 0.62 }
@@ -64,15 +61,8 @@ interface Item extends Slot {
   angle: number
 }
 
-export interface BallOptions {
-  onOpened: () => void
-  /** How tall an opened tile ends up, in CSS pixels. */
-  heightOf: (tile: number) => number
-}
-
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x))
 const smooth = (x: number) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x) }
-const ease = (x: number) => { x = clamp(x, 0, 1); return x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2 }
 
 export class Ball {
   private renderer: WebGLRenderer
@@ -87,6 +77,8 @@ export class Ball {
   private inkMaterial: ShaderMaterial
   private finalMaterial: ShaderMaterial
   private items: Item[] = []
+  /** How far you travel before the grid repeats. */
+  private period = { x: 0, y: 0 }
   private stills: Still[] = []
   private blank = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
   private pool: VideoPool
@@ -94,6 +86,7 @@ export class Ball {
   private touch = matchMedia('(hover: none), (pointer: coarse)').matches
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches
   private raf = 0
+  private resting = false
   private last = 0
   private clock = 0
   private stopped = new AbortController()
@@ -120,13 +113,9 @@ export class Ball {
   private device: Quaternion | null = null
   private deviceBefore: Quaternion | null = null
 
-  // Opening
-  private opened: Item | null = null
-  private opening = 0
-  private openGoal = 0
   private paper = new Color().setStyle(PAPER, NoColorSpace)
 
-  constructor(private canvas: HTMLCanvasElement, private tiles: Tile[], private options: BallOptions) {
+  constructor(private canvas: HTMLCanvasElement, private tiles: Tile[]) {
     this.renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
     this.renderer.autoClear = false
     this.pool = new VideoPool(this.touch ? 8 : 26)
@@ -141,12 +130,12 @@ export class Ball {
       ...screen, fragmentShader: inkFragment,
       uniforms: {
         ...turn(), uPrevious: { value: null }, uScene: { value: null }, uPixel: { value: new Vector2() },
-        uDry: { value: 0 }, uSoak: { value: 0 }, uGain: { value: 0 }, uDark: DARK,
+        uDry: { value: 0 }, uSoak: { value: 0 }, uGain: { value: 0 },
       },
     })
     this.finalMaterial = new ShaderMaterial({
       ...screen, fragmentShader: finalFragment,
-      uniforms: { ...turn(), uScene: { value: null }, uInk: { value: null }, uPaper: { value: new Vector3() }, uInkMix: { value: 1 }, uDark: DARK },
+      uniforms: { ...turn(), uScene: { value: null }, uInk: { value: null }, uPaper: { value: new Vector3() } },
     })
     this.quad.frustumCulled = false
     this.screen.add(this.quad)
@@ -161,19 +150,20 @@ export class Ball {
   private build() {
     this.stills = this.tiles.map(() => ({ texture: null, frames: [], asked: false, shown: { value: 0 } }))
     const plane = new PlaneGeometry(1, 1, 24, 6)
-    const slots = layoutGrid(this.tiles)
+    const { slots, period } = layoutGrid(this.tiles)
+    this.period = period
     this.items = slots.map((slot) => {
       const copies = slots.filter(other => other.tile === slot.tile)
       const material = new ShaderMaterial({
         glslVersion: GLSL3, vertexShader: tileVertex, fragmentShader: tileFragment, transparent: true, depthTest: false,
         uniforms: {
           uStill: { value: this.blank }, uVideo: { value: this.blank }, uStillReady: this.stills[slot.tile]!.shown,
-          uVideoMix: { value: 0 }, uAlpha: { value: 1 }, uDark: DARK,
-          uSize: { value: new Vector2(slot.w * RADIUS, slot.h * RADIUS) }, uRadius: { value: RADIUS }, uBend: { value: 1 },
+          uVideoMix: { value: 0 },
+          uSize: { value: new Vector2(slot.w * RADIUS, slot.h * RADIUS) }, uRadius: { value: RADIUS },
         },
       })
       const mesh = new Mesh(plane, material)
-      mesh.frustumCulled = false
+      mesh.frustumCulled = false // it is bent on the graphics card; see place()
       this.group.add(mesh)
       return {
         ...slot, phase: copies.indexOf(slot) / copies.length, mesh,
@@ -215,6 +205,8 @@ export class Ball {
     texture.colorSpace = NoColorSpace
     texture.premultiplyAlpha = true // no dark fringe around cut-out pictures
     texture.anisotropy = 4
+    // Once the graphics card has it, this copy only takes up memory.
+    texture.onUpdate = () => { canvas.width = canvas.height = 0 }
     return texture
   }
 
@@ -226,14 +218,17 @@ export class Ball {
     const perPixel = () => (this.camera.fov * DEG) / innerHeight
 
     addEventListener('resize', () => this.resize(), { signal })
-    document.addEventListener('visibilitychange', () => {
-      this.pool.pause(document.hidden || this.opening === 1)
-      this.last = 0
+    document.addEventListener('visibilitychange', () => this.rest(false), { signal })
+    // The graphics card lost everything it had, so the pictures are loaded again.
+    canvas.addEventListener('webglcontextrestored', () => {
+      for (const still of this.stills) Object.assign(still, { texture: null, frames: [], asked: false }).shown.value = 0
+      for (const item of this.items) item.mesh.material.uniforms.uStill!.value = this.blank
     }, { signal })
 
     window.addEventListener('wheel', (event) => {
+      // Pinching a trackpad, to zoom.
+      if (event.ctrlKey) return
       event.preventDefault()
-      if (this.openGoal) return
       const unit = event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? innerHeight : 1
       const k = perPixel() * unit * 0.9
       // Holding Shift turns a plain mouse wheel sideways.
@@ -242,7 +237,7 @@ export class Ball {
     }, { passive: false, signal })
 
     canvas.addEventListener('pointerdown', (event) => {
-      if (this.openGoal || this.drag || event.button) return
+      if (this.drag || event.button) return
       canvas.setPointerCapture(event.pointerId)
       this.pending.set(0, 0)
       this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: 0, vx: 0, vy: 0, time: event.timeStamp }
@@ -270,14 +265,11 @@ export class Ball {
       if (event.timeStamp - drag.time < 60 && drag.moved > 8) {
         this.push(clamp(drag.vx, -9, 9) * 0.42, clamp(drag.vy, -9, 9) * 0.42, 2.6)
       }
-      this.wasDrag = drag.moved > 8
     }
     canvas.addEventListener('pointerup', release, { signal })
     canvas.addEventListener('pointercancel', release, { signal })
     canvas.addEventListener('pointerleave', () => { this.pointer = null }, { signal })
   }
-
-  private wasDrag = false
 
   private push(yaw: number, pitch: number, follow: number) {
     this.touched = true
@@ -286,27 +278,18 @@ export class Ball {
     this.follow = follow
   }
 
-  /** Turn with the arrow keys. */
-  nudge(x: number, y: number) { if (!this.openGoal) this.push(x * 0.3, y * 0.3, 7) }
-
-  /** The tile under a click, or null for a drag or a miss. */
-  pickAt(x: number, y: number): number | null {
-    if (this.wasDrag || this.openGoal || this.opening > 0.05) { this.wasDrag = false; return null }
-    // The white space around a picture counts as part of it, as it does for the ripple.
-    const item = this.hit(x, y, true) ?? this.focus
-    return item ? this.items.indexOf(item) : null
+  /** Stops the grid and its videos while something covers them. A hidden tab always rests. */
+  rest(on: boolean) {
+    this.resting = on || document.hidden
+    this.pool.pause(this.resting)
+    this.last = 0
   }
 
-  tileOf(index: number) { return this.items[index]!.tile }
+  /** Turn with the arrow keys. */
+  nudge(x: number, y: number) { this.push(x * 0.3, y * 0.3, 7) }
 
-  /** The tile nearest the middle of the view, for opening with the keyboard. */
-  get middle() { return this.items.reduce((best, item, i) => item.angle < this.items[best]!.angle ? i : best, 0) }
-
-  /** How far into its loop a tile is, in seconds. */
-  timeOf(index: number) { return this.pool.time(index) }
-
-  /** The tile at a point on the screen. With `cell`, the white space around it counts too. */
-  private hit(x: number, y: number, cell = false) {
+  /** The tile at a point on the screen, counting the white space around it. */
+  private hit(x: number, y: number) {
     const ray = new Vector3((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2, 0.5).unproject(this.camera).normalize()
     const right = new Vector3()
     const up = new Vector3()
@@ -316,8 +299,8 @@ export class Ball {
       if (ahead < 0.5) continue
       right.set(1, 0, 0).applyQuaternion(item.liveQuat)
       up.set(0, 1, 0).applyQuaternion(item.liveQuat)
-      if (Math.abs(Math.atan2(ray.dot(right), ahead)) < (cell ? CELL : item.w) * item.liveScale / 2
-        && Math.abs(Math.atan2(ray.dot(up), ahead)) < (cell ? CELL : item.h) * item.liveScale / 2
+      if (Math.abs(Math.atan2(ray.dot(right), ahead)) < CELL * item.liveScale / 2
+        && Math.abs(Math.atan2(ray.dot(up), ahead)) < CELL * item.liveScale / 2
         && (!best || item.angle < best.angle)) best = item
     }
     return best
@@ -343,21 +326,6 @@ export class Ball {
     this.device = y.multiply(x).multiply(z)
       .multiply(new Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2)) // the camera looks out of the back of the phone
       .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -screenAngle * DEG))
-  }
-
-  // ── Opening and closing ──────────────────────────────────────────────────
-
-  /** Scatter the other tiles and bring this one up to fill the screen. */
-  open(index: number) {
-    this.opened = this.items[index]!
-    this.openGoal = 1
-    this.pending.set(0, 0)
-    this.drag = null
-  }
-
-  close() {
-    this.openGoal = 0
-    this.pool.pause(false)
   }
 
   // ── Every frame ──────────────────────────────────────────────────────────
@@ -387,11 +355,6 @@ export class Ball {
 
   private turn(dt: number) {
     this.step.set(0, 0, 0)
-    if (this.openGoal || this.opening > 0.4) {
-      // However the phone turns while a piece is open, the grid stays where it was.
-      this.deviceBefore = null
-      return
-    }
     // Drift slowly until someone takes hold of it.
     if (!this.touched && !this.calm) this.pending.x -= 0.03 * dt
 
@@ -407,8 +370,8 @@ export class Ball {
     const sin = Math.sin(this.lean)
     const x = -this.step.y
     const y = this.step.x
-    this.at.x = wrap(this.at.x + x * cos - y * sin, PERIOD.x)
-    this.at.y = wrap(this.at.y + x * sin + y * cos, PERIOD.y)
+    this.at.x = wrap(this.at.x + x * cos - y * sin, this.period.x)
+    this.at.y = wrap(this.at.y + x * sin + y * cos, this.period.y)
   }
 
   /** Adds however far the phone has turned since the last frame, in the phone's own directions. */
@@ -450,20 +413,16 @@ export class Ball {
   }
 
   private place(dt: number) {
-    const ahead = AHEAD
-    const side = new Vector3()
     // The ripple starts from the hovered tile, or from the middle of the view on phones.
-    const focus = this.opened ?? this.focus
-    const fx = focus ? wrap(focus.x - this.at.x, PERIOD.x) : 0
-    const fy = focus ? wrap(focus.y - this.at.y, PERIOD.y) : 0
-    const open = ease(this.opening)
-    const tan = Math.tan(this.camera.fov * DEG / 2)
+    const { focus } = this
+    const fx = focus ? wrap(focus.x - this.at.x, this.period.x) : 0
+    const fy = focus ? wrap(focus.y - this.at.y, this.period.y) : 0
 
     for (const item of this.items) {
       // Wrap the flat grid onto the ball around wherever you are looking. A stereographic map keeps
       // every tile's shape, and treats all directions alike, so there is no top or bottom to reach.
-      const flatX = wrap(item.x - this.at.x, PERIOD.x)
-      const flatY = wrap(item.y - this.at.y, PERIOD.y)
+      const flatX = wrap(item.x - this.at.x, this.period.x)
+      const flatY = wrap(item.y - this.at.y, this.period.y)
       this.ripple(item, flatX - fx, flatY - fy, dt)
       const x = flatX + item.shift.x
       const y = flatY + item.shift.y
@@ -474,62 +433,36 @@ export class Ball {
       item.liveScale = item.swell / (1 + far * far / 4) * (0.25 + 0.75 * Math.max(0, Math.cos(angle)))
       const out = far > 1e-6 ? Math.sin(angle) / far : 0
       item.liveDir.set(x * out, y * out, -Math.cos(angle))
-      item.liveQuat.setFromUnitVectors(ahead, item.liveDir)
+      item.liveQuat.setFromUnitVectors(AHEAD, item.liveDir)
 
       const { mesh } = item
-      const u = mesh.material.uniforms
-      const w = item.w * RADIUS * item.liveScale
-      const h = item.h * RADIUS * item.liveScale
+      mesh.visible = angle < Math.PI / 2 // the rest are behind you
       mesh.position.copy(item.liveDir).multiplyScalar(RADIUS)
       mesh.quaternion.copy(item.liveQuat)
-      mesh.renderOrder = item.swell - 2 // the biggest tile sits on top
-      u.uSize!.value.set(w, h)
-      u.uBend!.value = 1
-      u.uAlpha!.value = 1
-
-      if (open > 0 && item === this.opened) {
-        const { aspect } = this.tiles[item.tile]!
-        const viewH = tan * 2 * OPEN_DISTANCE
-        const fullH = viewH * this.options.heightOf(item.tile) / innerHeight
-        mesh.position.lerp(side.copy(ahead).multiplyScalar(OPEN_DISTANCE), open)
-        mesh.quaternion.slerp(this.camera.quaternion, open)
-        mesh.renderOrder = 2
-        // Allow for the tile coming closer, so its size on screen grows steadily.
-        u.uSize!.value.set(w + (fullH * aspect - w) * open, h + (fullH - h) * open)
-        u.uBend!.value = 1 - open
-      }
-      else if (open > 0) {
-        if (!this.calm) {
-          const away = side.copy(item.liveDir).addScaledVector(ahead, -item.liveDir.dot(ahead))
-          if (away.lengthSq() > 1e-6) mesh.position.addScaledVector(away.normalize(), open * 16)
-        }
-        u.uAlpha!.value = 1 - smooth((this.opening - 0.45) / 0.45)
-      }
-      mesh.visible = item === this.opened || u.uAlpha!.value > 0.01
+      mesh.renderOrder = item.swell // the biggest tile sits on top
+      mesh.material.uniforms.uSize!.value.set(item.w, item.h).multiplyScalar(RADIUS * item.liveScale)
     }
   }
 
   private videos(dt: number) {
-    if (!this.openGoal) {
-      const { pointer } = this
-      this.focus = pointer && !this.touch ? this.hit(pointer.x, pointer.y, true) ?? this.focus : null
-      // Hand the players to the tiles nearest the middle of the view.
-      if (this.clock - this.poolTime > 0.2) {
-        this.poolTime = this.clock
-        const tan = Math.tan(this.camera.fov * DEG / 2)
-        const corner = Math.atan(tan * Math.hypot(this.camera.aspect, 1))
-        const near = this.items
-          .filter(item => item.angle < corner + 6 * DEG)
-          .sort((a, b) => a.angle - b.angle)
-        for (const item of near) this.load(item.tile)
-        // Someone who prefers less motion gets the stills.
-        const seen = this.calm
-          ? []
-          : near
-              .filter(item => this.tiles[item.tile]!.loop)
-              .map(item => ({ key: this.items.indexOf(item), src: this.tiles[item.tile]!.loop, phase: item.phase }))
-        this.pool.assign(seen, this.clock)
-      }
+    const { pointer } = this
+    this.focus = pointer && !this.touch ? this.hit(pointer.x, pointer.y) ?? this.focus : null
+    // Hand the players to the tiles nearest the middle of the view.
+    if (this.clock - this.poolTime > 0.2) {
+      this.poolTime = this.clock
+      const tan = Math.tan(this.camera.fov * DEG / 2)
+      const corner = Math.atan(tan * Math.hypot(this.camera.aspect, 1))
+      const near = this.items
+        .filter(item => item.angle < corner + 6 * DEG)
+        .sort((a, b) => a.angle - b.angle)
+      for (const item of near) this.load(item.tile)
+      // Someone who prefers less motion gets the stills.
+      const seen = this.calm
+        ? []
+        : near
+            .filter(item => this.tiles[item.tile]!.loop)
+            .map(item => ({ key: this.items.indexOf(item), src: this.tiles[item.tile]!.loop, phase: item.phase }))
+      this.pool.assign(seen, this.clock)
     }
     for (const still of this.stills) if (still.texture) still.shown.value = Math.min(1, still.shown.value + dt * 4)
     for (const [i, item] of this.items.entries()) {
@@ -545,16 +478,10 @@ export class Ball {
 
   private frame = (now: number) => {
     this.raf = requestAnimationFrame(this.frame)
-    if (document.hidden) return
+    if (this.resting) return
     const dt = this.last ? clamp((now - this.last) / 1000, 0.001, 0.05) : 1 / 60
     this.last = now
     this.clock += dt
-
-    const wasOpening = this.opening
-    const rate = this.calm ? 4 : 1 / 0.95
-    this.opening = this.openGoal ? Math.min(1, this.opening + dt * rate) : Math.max(0, this.opening - dt * rate * 1.15)
-    if (this.opening === 1 && wasOpening < 1) { this.pool.pause(true); this.options.onOpened() }
-    if (this.opening === 0 && wasOpening > 0) this.opened = null
 
     this.turn(dt)
     this.camera.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), this.lean)
@@ -601,13 +528,9 @@ export class Ball {
     f.uTurn!.value.setFromMatrix4(matrix.makeRotationFromQuaternion(blur))
     f.uScene!.value = sceneTarget.texture
     f.uInk!.value = next.texture
-    f.uInkMix!.value = 1 - this.opening
     f.uPaper!.value.set(this.paper.r, this.paper.g, this.paper.b)
     this.pass(this.finalMaterial, null)
   }
-
-  /** For checking performance while building. */
-  get stats() { return { tiles: this.items.length, playing: this.pool.playing, speed: this.speed, opening: this.opening } }
 
   destroy() {
     cancelAnimationFrame(this.raf)

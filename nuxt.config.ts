@@ -1,12 +1,10 @@
 export default defineNuxtConfig({
   compatibilityDate: '2025-05-01',
 
-  future: {
-    compatibilityVersion: 4,
-  },
-
   app: {
     head: {
+      title: 'David Lawler',
+      htmlAttrs: { lang: 'en' },
       link: [{ rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
     },
     pageTransition: { name: 'page', mode: 'out-in' },
@@ -30,9 +28,4 @@ export default defineNuxtConfig({
   modules: [
     '@nuxt/eslint',
   ],
-
-  typescript: {
-    strict: true,
-    typeCheck: false,
-  },
 })

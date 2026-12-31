@@ -87,12 +87,6 @@ export class VideoPool {
     return player?.ready ? player.texture : null
   }
 
-  /** How far into its loop a tile is, in seconds, so the open video can carry on from there. */
-  time(key: number) {
-    const player = this.players.find(player => player.key === key)
-    return player?.ready ? player.video.currentTime : 0
-  }
-
   pause(paused: boolean) {
     for (const player of this.players) {
       if (!player.src) continue
@@ -100,8 +94,6 @@ export class VideoPool {
       else player.resume()
     }
   }
-
-  get playing() { return this.players.filter(player => player.ready).length }
 
   destroy() { for (const player of this.players) player.stop() }
 }

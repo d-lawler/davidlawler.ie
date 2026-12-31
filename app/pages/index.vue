@@ -4,38 +4,24 @@ import { Flip } from 'gsap/Flip'
 import { entrances, exits, letterEntrances, pick, wholeWordEntrances, type Entrance } from '~/utils/entrances'
 import { morph, tokenize, type KeyedToken, type Token } from '~/utils/morph'
 
-useHead({
-    title: 'David Lawler',
-})
-
-const bio = 'Creative Technologist, working with international clients across the cultural sector, on Identity and Digital Experience. Currently freelance Associate Creative Director at Google Brand Studio, EMEA. Always at {rad}. More:\u00A0{images}, {words}, {code}, {email}'
+const bio = 'Designer + Creative technologist, working with international clients across the cultural sector, on Identity and Digital Experience. Currently freelance Associate Creative Director at Google Brand Studio, EMEA. Always at {rad}. More:\u00A0{images}, {words}, {code}, {email}'
 
 const emailCopied = ref(false)
-// The full stop after the email link would jump as "email" gives way to
-// "email copied", which is wider. It goes before they change, and comes back
-// once "email" has.
-const stopHidden = ref(false)
-const STOP_FADE = 150
-
 const email = 'david@davidlawler.ie'
 
 // Copy the address, or open the mail app where the clipboard isn't
 // available (in-app browsers, insecure contexts, denied permission).
 async function copyEmail() {
-    if (stopHidden.value) return
     try {
         await navigator.clipboard.writeText(email)
     } catch {
         window.location.href = `mailto:${email}`
         return
     }
-    stopHidden.value = true
-    setTimeout(() => {
-        emailCopied.value = true
-    }, STOP_FADE)
+    emailCopied.value = true
     setTimeout(() => {
         emailCopied.value = false
-    }, STOP_FADE + 2000)
+    }, 2000)
 }
 
 const morphEl = ref<HTMLElement>()
@@ -44,7 +30,12 @@ const ghostsEl = ref<HTMLElement>()
 // The page opens on the name alone, then morphs into the bio. Fixed ids keep
 // server and client renders identical.
 const words = ref<KeyedToken[]>(tokenize('David Lawler')
-    .map((t, i) => ({ ...t, id: -1 - i, fresh: true, order: i })))
+    .map((t, i) => ({ ...t, id: -1 - i, fresh: true })))
+
+// How long the name is there before the bio replaces it, in seconds: on
+// loading the site, counting its entrance, and on coming back from another
+// page, where the header has had it open for a moment already.
+const NAME_FOR = { load: 2, back: 0.9 }
 
 let reducedMotion = false
 
@@ -139,7 +130,7 @@ async function show(tokens: Token[], brisk = false) {
     for (const wordEl of el.querySelectorAll<HTMLElement>(':scope > .word.fresh')) {
         const entrance = entranceFor.get(Number(wordEl.dataset.id))
         if (!entrance) continue
-        if (brisk) enter(tl, wordEl, entrance, random(0.5, 0.7), random(0.1, 0.3))
+        if (brisk) enter(tl, wordEl, entrance, random(0.35, 0.45), random(0, 0.1))
         else enter(tl, wordEl, entrance, random(0.6, 1.1), random(0.15, 0.75))
     }
 
@@ -158,21 +149,14 @@ function revealBio() {
     }))
 }
 
-// Animate the name in once the fonts are ready (or after 2s, matching the
-// page reveal in app.vue), hold it, then morph into the bio.
+// Animate the name in once the page is in sight, then morph it into the bio.
 async function playIntro() {
-    await Promise.race([
-        document.fonts?.ready,
-        new Promise(resolve => setTimeout(resolve, 2000)),
-    ])
-
-    if (reducedMotion) {
-        setTimeout(revealBio, 2500)
-        return
-    }
+    await fontsIn()
+    gsap.delayedCall(NAME_FOR.load, revealBio)
+    if (reducedMotion) return
 
     // Each word of the name gets a random entrance, like the bio's words.
-    const tl = gsap.timeline({ onComplete: () => { gsap.delayedCall(1.4, revealBio) } })
+    const tl = gsap.timeline()
     for (const wordEl of morphEl.value!.querySelectorAll<HTMLElement>(':scope > .word')) {
         enter(tl, wordEl, pick(entrances), random(0.9, 1.4), random(0, 0.4))
     }
@@ -180,8 +164,8 @@ async function playIntro() {
 
 // The header carries the name between pages. Arriving from another page it
 // is already showing "David Lawler" exactly where this page draws it, so
-// there is no entrance: wait for the header and the page to settle, take the
-// name back, then morph into the bio.
+// there is no entrance: wait for the header to settle, take the name back,
+// then morph into the bio.
 const header = useSiteHeader()
 let leaving = false
 
@@ -192,12 +176,12 @@ const handedOver = ref(header.name.value !== 'hidden')
 async function takeName() {
     await Promise.all([
         header.whenGrown(),
-        new Promise(resolve => setTimeout(resolve, 1500)),
+        new Promise(resolve => setTimeout(resolve, NAME_FOR.back * 1000)),
     ])
     if (leaving) return
     header.name.value = 'hidden'
     handedOver.value = false
-    gsap.delayedCall(0.5, revealBio)
+    revealBio()
 }
 
 // Leaving for another page, the text first settles back on the name, which
@@ -229,10 +213,10 @@ onMounted(() => {
                 :data-id="word.id"
             >
                 <template v-if="word.kind === 'link'">{{ word.prefix }}<NuxtLink :to="word.href" :target="word.href?.startsWith('http') ? '_blank' : undefined">{{ word.text }}</NuxtLink>{{ word.suffix }}</template>
-                <template v-else-if="word.kind === 'email'">{{ word.prefix }}<Transition name="fade" type="transition" mode="out-in" @after-enter="stopHidden = emailCopied">
+                <template v-else-if="word.kind === 'email'">{{ word.prefix }}<Transition name="fade" type="transition" mode="out-in">
                     <a v-if="!emailCopied" key="email" class="shimmer" :href="`mailto:${email}`" @click.prevent="copyEmail">{{ word.text }}</a>
                     <span v-else key="copied" class="items-italic">email copied</span>
-                </Transition><span class="email-stop" :class="{ gone: stopHidden }" :style="{ transitionDuration: `${STOP_FADE}ms` }">{{ word.suffix }}</span></template>
+                </Transition>{{ word.suffix }}</template>
                 <template v-else-if="word.fresh && entranceFor.get(word.id)?.chars">
                     <!-- Letters are for the animation; screen readers get the whole word. -->
                     <span aria-hidden="true"><span v-for="(char, c) in word.text" :key="c" class="char">{{ char }}</span></span>
@@ -246,11 +230,14 @@ onMounted(() => {
 </template>
 
 <style scoped lang="scss">
-.email-stop {
-    transition: opacity ease;
+// Coming back, the name is already in sight, so the page does not fade in
+// under it.
+.container.page-enter-active {
+    transition: none;
+}
 
-    &.gone {
-        opacity: 0;
-    }
+.container.page-enter-from {
+    opacity: 1;
+    filter: none;
 }
 </style>

@@ -3,6 +3,7 @@ const cursorX = ref(0)
 const cursorY = ref(0)
 const cursorVisible = ref(false)
 const fontsReady = ref(false)
+const idle = useIdle()
 
 onMounted(() => {
     const setAppHeight = () => {
@@ -28,20 +29,15 @@ onMounted(() => {
         cursorY.value = e.clientY
     })
 
-    const reveal = () => { fontsReady.value = true }
-    if (document.fonts?.ready) {
-        document.fonts.ready.then(reveal)
-        setTimeout(reveal, 2000)
-    } else {
-        reveal()
-    }
+    fontsIn().then(() => { fontsReady.value = true })
 })
 </script>
 
 <template>
-  <div class="cursor" :class="{ visible: cursorVisible }" :style="{ transform: `translate3d(${cursorX}px, ${cursorY}px, 0) translate(-50%, -50%)` }" />
+  <div class="cursor" :class="{ visible: cursorVisible && !idle }" :style="{ transform: `translate3d(${cursorX}px, ${cursorY}px, 0) translate(-50%, -50%)` }" />
   <div class="app-root" :class="{ 'fonts-ready': fontsReady }">
     <NuxtPage />
   </div>
   <SiteHeader class="app-root" :class="{ 'fonts-ready': fontsReady }" />
+  <IdleFire />
 </template>

@@ -2,7 +2,11 @@
 
 [davidlawler.ie](https://davidlawler.ie).
 
-Built with [Nuxt](https://nuxt.com), [GSAP](https://gsap.com) and SCSS.
+Built with [Nuxt](https://nuxt.com), [GSAP](https://gsap.com), [three.js](https://threejs.org) and SCSS.
+
+- `/` is a short bio whose words morph from one text into the next.
+- `/info` is a longer one that scrolls round for ever, or is read out loud.
+- `/visuals` is an endless 3D grid of work.
 
 ## How the morph works
 
@@ -10,7 +14,7 @@ Most text transitions fade one block out and the next one in. This one treats
 the copy as a sequence of words and works out what actually changed.
 
 1. **Tokenise.** [`app/utils/morph.ts`](app/utils/morph.ts) splits each version
-   of the copy into word tokens. Links are tokens too (`{work}`, `{code}` and `{email}`
+   of the copy into word tokens. Links are tokens too (`{images}`, `{code}` and `{email}`
    placeholders in the source string), so they travel with the text.
 2. **Diff.** `morph()` runs a longest-common-subsequence match between the
    current words and the next ones. Words found in both keep their id, so Vue
@@ -41,15 +45,18 @@ pnpm dev        # http://localhost:3000
 pnpm build      # production build
 pnpm lint
 pnpm typecheck
+pnpm test
 ```
 
 ## Visuals
 
-The `/visuals` page is an endless 3D grid of images and short video loops, drawn with [three.js](https://threejs.org). The grid (`app/lib/`) and the Scroll / Move footer come from the Studio Kandy site. It shows the set of media called `main`. Other sets can be tried out under `pnpm dev`, where a bar on the page switches between them and picks single files; they stay on the computer they were made on, and the bar is not on the built site. The media in `public/visuals-media/<set>/` is made from larger sources kept outside the repo, in `visuals-assets/<set>/`, by `python3 scripts/build-visuals.py <set>` (needs ImageMagick and ffmpeg), which also writes the list in `app/data/visuals-<set>.ts`.
+`/visuals` draws images and short video loops on the inside of a ball, with three.js. The code is in `app/lib/`, and was first written for the Studio Kandy site: `layout.ts` decides which piece goes where, `ball.ts` draws and moves the grid, `videoPool.ts` shares a few video players between the pieces in view, and `motion.ts` reads a phone's motion sensors.
 
-## Listen
+The media in `public/visuals-media/main/` is made from larger sources kept outside the repo, in `visuals-assets/main/`, by `python3 scripts/build-visuals.py` (needs ImageMagick and ffmpeg), which also writes the list in `app/data/visuals-main.ts`.
 
-On `/info`, Listen reads the text (`app/utils/story.ts`) out loud. It plays a recording from `app/assets/voice/` when there is one of the current text, and otherwise uses the visitor's own device. To make the recording, put `ELEVENLABS_API_KEY=...` in `.env` (never committed), then run `pnpm voice` to list the voices and `pnpm voice <voice id>` to record.
+## Info
+
+[`app/utils/endlessText.ts`](app/utils/endlessText.ts) does the scrolling of `/info`: words arrive and leave by themselves, and the text never ends. Listen reads the text (`app/utils/story.ts`) out loud. It plays a recording from `app/assets/voice/` when there is one of the current text, and otherwise uses the visitor's own device. To make the recording, put `ELEVENLABS_API_KEY=...` in `.env` (never committed), then run `pnpm voice` to list the voices and `pnpm voice <voice id>` to record.
 
 ## Fonts
 

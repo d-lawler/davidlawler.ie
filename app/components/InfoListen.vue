@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import gsap from 'gsap'
-import { entrances, exitsInPlace, pick, type Entrance } from '~/utils/entrances'
+import timings from '~/assets/voice/info.json'
+import sound from '~/assets/voice/info.mp3'
+import { entrances, exitsUp, pick, type Entrance } from '~/utils/entrances'
 import { narrate, playRecording, type Narration, type Recording } from '~/utils/narrator'
 
 // The text of /info read out loud: one line in the middle of the screen, whose
@@ -8,12 +10,9 @@ import { narrate, playRecording, type Narration, type Recording } from '~/utils/
 const props = defineProps<{ words: string[] }>()
 const emit = defineEmits<{ fail: [] }>()
 
-// The recording, once there is one. If the text has changed since it was made,
-// it is left alone.
-const timings = Object.values(import.meta.glob<Omit<Recording, 'src'>>('../assets/voice/info.json', { eager: true, import: 'default' }))[0]
-const sound = Object.values(import.meta.glob<string>('../assets/voice/info.mp3', { eager: true, import: 'default', query: '?url' }))[0]
-const recording = timings && sound && timings.words.join(' ') === props.words.join(' ')
-    ? { ...timings, src: sound }
+// If the text has changed since the recording was made, it is left alone.
+const recording = timings.words.join(' ') === props.words.join(' ')
+    ? { src: sound, times: timings.times } as Recording
     : undefined
 
 // The voice takes a sentence at a time.
@@ -77,8 +76,8 @@ function show(sentence: number, word: number) {
 }
 
 // The ball of a sing-along film. It drops onto each word as it is said and
-// goes back up towards the next one. It is only there while it has a word:
-// after the last of a line, or when the voice pauses, it fades on its way.
+// goes back up towards the next one, and waits there if the voice does. It is
+// in sight for as long as any words are.
 // How far up it lands and how high it goes are in ems, from the middle of the
 // line.
 const ballEl = ref<HTMLElement>()
@@ -100,13 +99,14 @@ function bounce(word: HTMLElement) {
         gsap.set(ball, { x, y: LANDS * em, opacity: 1 })
         return
     }
-    // Not in sight, or on another line: it starts again above this word.
-    const far = Math.abs(x - Number(gsap.getProperty(ball, 'x'))) > em * 4
-    if (far || Number(gsap.getProperty(ball, 'opacity')) < 0.1) {
+    // Not in sight: it starts above this word.
+    if (Number(gsap.getProperty(ball, 'opacity')) < 0.1) {
         gsap.set(ball, { x, y: HOVERS * em, opacity: 0 })
         gsap.set(dot, { scaleX: 1, scaleY: 1 })
     }
-    const fall = 0.07
+    // The first word of another line is further to go.
+    const far = Math.abs(x - Number(gsap.getProperty(ball, 'x'))) > em * 4
+    const fall = far ? 0.12 : 0.07
     hop = gsap.timeline()
         .to(ball, { opacity: 1, duration: 0.06 }, 0)
         .to(ball, { x, duration: fall, ease: 'none' }, 0)
@@ -116,7 +116,6 @@ function bounce(word: HTMLElement) {
         .to(dot, { scaleX: 1, scaleY: 1, duration: 0.2, ease: 'back.out(3)' }, fall + 0.05)
         .to(ball, { y: HOVERS * em, duration: 0.32, ease: 'power2.out' }, fall + 0.05)
         .to(ball, { x: next ? (x + middle(next)) / 2 : x, duration: 0.32, ease: 'none' }, fall + 0.05)
-        .to(ball, { opacity: 0, duration: 0.18, ease: 'none' }, fall + (next ? 0.4 : 0.12))
 }
 
 function dropBall() {
@@ -162,12 +161,11 @@ async function reach(sentence: number, word: number) {
 
 // A line that has been said goes a word at a time, up and out of the way of
 // the next one.
-const exits = exitsInPlace.filter(exit => !(Number(exit().yPercent) > 0))
 function leave(el: Element, done: () => void) {
     if (calm) return done()
     gsap.killTweensOf([...el.children, ...el.querySelectorAll('.char')])
     gsap.to([...el.children], {
-        ...pick(exits)(),
+        ...pick(exitsUp)(),
         transformPerspective: 600,
         duration: 0.16,
         stagger: { amount: 0.04, from: 'random' },
@@ -177,6 +175,7 @@ function leave(el: Element, done: () => void) {
 }
 
 let hush = () => {}
+const handsFree = useHandsFree()
 
 // A word about the sound, for the first couple of seconds.
 const HINT = 2000
@@ -200,6 +199,7 @@ function play() {
     hush()
     line.value = undefined
     over.value = false
+    handsFree.value = true
     const narration: Narration = {
         sentences,
         onWord: reach,
@@ -208,7 +208,10 @@ function play() {
             line.value = undefined
             dropBall()
         },
-        onEnd: () => { over.value = true },
+        onEnd: () => {
+            over.value = true
+            handsFree.value = false
+        },
         onFail: () => emit('fail'),
     }
     // Without a recording, or if it will not play, the device reads instead.
@@ -221,6 +224,7 @@ function stop() {
     unhint()
     hush()
     hush = () => {}
+    handsFree.value = false
     line.value = undefined
     over.value = false
     dropBall()
@@ -323,7 +327,7 @@ onBeforeUnmount(() => {
         display: block;
         padding: 8px 12px;
         border-radius: 14px;
-        background: rgb(120 120 120 / 0.24);
+        background: $color-glass;
         color: $color-text;
         font-size: 12px;
         font-weight: 400;

@@ -1,14 +1,13 @@
 @use 'variables' as *;
 
 html {
-  font-size: clamp(24px, 4vw, 120px);
+  font-size: clamp(22.8px, 3.8vw, 114px);
   background-color: $color-bg;
   color: $color-text;
   font-family: $font-family;
   font-weight: 350;
   line-height: 1.12;
   text-wrap: pretty;
-  hyphens: auto;
 
   @media (max-width: 768px) {
     line-height: 1.4;
@@ -44,8 +43,17 @@ a {
 .app-root {
   opacity: 0;
   transition: opacity 0.4s ease;
+  // If the script never runs, the page shows by itself.
+  animation: show 0s 4s forwards;
 
   &.fonts-ready {
+    opacity: 1;
+    animation: none;
+  }
+}
+
+@keyframes show {
+  to {
     opacity: 1;
   }
 }

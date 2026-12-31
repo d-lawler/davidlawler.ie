@@ -47,7 +47,7 @@ p {
     margin: 0;
     padding: 0 16px;
     border-radius: 24px;
-    background: rgb(120 120 120 / 0.24);
+    background: $color-glass;
     color: $color-text;
     text-align: center;
     backdrop-filter: blur(14px) saturate(1.6);
